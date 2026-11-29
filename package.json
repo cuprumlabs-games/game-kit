@@ -1,0 +1,29 @@
+{
+  "name": "game-kit",
+  "version": "1.0.0",
+  "description": "Shared modules for Cuprum Labs games: save, audio/haptics, fx, glossy sprites, AdMob, RevenueCat, i18n, UI overlays, single-file build, Android CI.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./save": "./src/save.js",
+    "./audio": "./src/audio.js",
+    "./fx": "./src/fx.js",
+    "./gfx": "./src/gfx.js",
+    "./ads": "./src/ads.js",
+    "./iap": "./src/iap.js",
+    "./i18n": "./src/i18n.js",
+    "./strings": "./src/strings.js",
+    "./ui": "./src/ui.js",
+    "./styles.css": "./src/styles.css",
+    "./tools/build.js": "./tools/build.js"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "peerDependencies": {
+    "esbuild": ">=0.20"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

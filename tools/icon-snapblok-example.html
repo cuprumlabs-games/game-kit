@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Renders store/app icon art with the game's own block sprites.
+     Open via a local server: tools/icon.html?mode=icon|fg|bg|feature&size=1024 -->
+<html><head><style>@font-face{font-family:'Baloo 2';font-weight:800;src:url(../assets/fonts/baloo-2-latin-800-normal.woff2)}@font-face{font-family:'Baloo 2';font-weight:600;src:url(../assets/fonts/baloo-2-latin-600-normal.woff2)}</style></head><body style="margin:0;background:transparent">
+<canvas id="c"></canvas>
+<script type="module">
+import { makeBlockSprite, roundRect } from '../src/render/gfx.js';
+import { THEMES } from '../src/render/themes.js';
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') || 'icon';
+const W = +(q.get('w') || q.get('size') || 1024), H = +(q.get('h') || q.get('size') || 1024);
+const th = THEMES[0];
+const cv = document.getElementById('c'); cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d');
+
+function background() {
+  const g = ctx.createLinearGradient(0, 0, W * 0.5, H);
+  g.addColorStop(0, '#3a2490'); g.addColorStop(0.55, th.bg[1]); g.addColorStop(1, '#120b33');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for (const [x, y, r, c] of [[0.2, 0.15, 0.7, th.orbs[1]], [0.85, 0.9, 0.7, th.orbs[2]]]) {
+    const rg = ctx.createRadialGradient(W * x, H * y, 0, W * x, H * y, Math.max(W, H) * r);
+    rg.addColorStop(0, c + '55'); rg.addColorStop(1, c + '00');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+  }
+}
+
+// three placed blocks + one snapping into the gap, with a glow and speed lines
+function blocks(cx, cy, cell) {
+  const B = th.blocks;
+  const cells = [[0, 0, B[0]], [1, 0, B[2]], [0, 1, B[4]]];
+  const x0 = cx - cell, y0 = cy - cell;
+  // board slab behind
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = cell * 0.4; ctx.shadowOffsetY = cell * 0.12;
+  roundRect(ctx, x0 - cell * 0.14, y0 - cell * 0.14, cell * 2.28, cell * 2.28, cell * 0.32);
+  ctx.fillStyle = th.board; ctx.fill(); ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  roundRect(ctx, x0 + cell * 1.06, y0 + cell * 1.06, cell * 0.88, cell * 0.88, cell * 0.18); ctx.fill();
+  for (const [c, r, col] of cells) ctx.drawImage(makeBlockSprite(col, cell, 1), x0 + c * cell, y0 + r * cell, cell, cell);
+  // the snapping block
+  const sx = x0 + cell * 1.2, sy = y0 + cell * 1.2;   // just about to drop into the gap
+  ctx.save();
+  ctx.shadowColor = th.accent; ctx.shadowBlur = cell * 0.5;
+  ctx.drawImage(makeBlockSprite(B[3], cell, 1), sx, sy, cell, cell);
+  ctx.restore();
+}
+
+await document.fonts.load("800 40px 'Baloo 2'"); await document.fonts.load("600 40px 'Baloo 2'");
+if (mode === 'bg') background();
+else if (mode === 'fg') blocks(W * 0.5, H * 0.53, W * 0.21);       // adaptive icon: art inside the 66% safe zone
+else if (mode === 'feature') {                                       // Play feature graphic 1024x500
+  background();
+  blocks(W * 0.22, H * 0.5, H * 0.28);
+  ctx.font = `800 ${H * 0.2}px "Baloo 2", system-ui, sans-serif`;
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowOffsetY = H * 0.012;
+  ctx.fillText('Snapblok', W * 0.44, H * 0.44);
+  ctx.font = `600 ${H * 0.068}px "Baloo 2", system-ui, sans-serif`;
+  ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.shadowOffsetY = 0;
+  ctx.fillText('Fit the blocks. Clear the lines.', W * 0.445, H * 0.64);
+} else { background(); blocks(W * 0.5, H * 0.53, W * 0.27); }
+document.title = 'ready';
+</script></body></html>

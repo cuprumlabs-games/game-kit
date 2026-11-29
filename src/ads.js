@@ -1,0 +1,94 @@
+/**
+ * Ads: AdMob on device (@capacitor-community/admob + Google UMP consent),
+ * a styled mock in the browser.
+ *
+ *   const ads = createAds({ config: ADS, save, t });
+ *   await ads.init();
+ *   await ads.maybeInterstitial();     // at a natural break (game over, level end)
+ *   if (await ads.rewarded()) { ... }  // player chose to watch
+ *
+ * config = {
+ *   android: { interstitial, rewarded }, ios?: {...},
+ *   testing: boolean,                 // Google test ads (build with ADS_TESTING=false for release)
+ *   interstitialFromGame: 3, interstitialEveryGames: 2, interstitialMinGapSec: 150
+ * }
+ */
+
+export function createAds({ config, save, t = (k) => k }) {
+  const Mock = {
+    interstitial: () => overlay(false),
+    rewarded: () => overlay(true),
+    async privacy() {}
+  };
+
+  function overlay(reward) {
+    return new Promise((resolve) => {
+      const el = document.createElement('div');
+      el.className = 'ad-mock';
+      let left = reward ? 4 : 2;
+      el.innerHTML = `<div class="ad-tag">${t('ads.label')} · demo</div><div class="ad-art">📺</div><button disabled></button>`;
+      const btn = el.querySelector('button');
+      const label = () => {
+        btn.textContent = left > 0
+          ? (reward ? t('ads.reward', { s: left }) : `${t('ads.close')} (${left})`)
+          : (reward ? t('ads.claim') : t('ads.close'));
+      };
+      label();
+      const iv = setInterval(() => { left--; label(); if (left <= 0) { clearInterval(iv); btn.disabled = false; } }, 1000);
+      btn.onclick = () => { el.remove(); resolve(reward); };
+      document.body.appendChild(el);
+    });
+  }
+
+  const AdMob = {
+    plugin: null,
+    ids: null,
+    async init(plugin, platform) {
+      this.plugin = plugin;
+      this.ids = config[platform];
+      await plugin.initialize({ initializeForTesting: config.testing });
+      const info = await plugin.requestConsentInfo();
+      if (info.isConsentFormAvailable && info.status === 'REQUIRED') await plugin.showConsentForm();
+    },
+    async interstitial() {
+      await this.plugin.prepareInterstitial({ adId: this.ids.interstitial, isTesting: config.testing });
+      await this.plugin.showInterstitial();
+      return false;
+    },
+    async rewarded() {
+      await this.plugin.prepareRewardVideoAd({ adId: this.ids.rewarded, isTesting: config.testing });
+      return !!(await this.plugin.showRewardVideoAd());
+    },
+    privacy() { return this.plugin.showPrivacyOptionsForm(); }
+  };
+
+  let impl = Mock;
+  const d = () => save.data;
+
+  return {
+    async init() {
+      const cap = globalThis.Capacitor;
+      const plugin = cap?.Plugins?.AdMob;
+      const platform = cap?.getPlatform?.();
+      if (!plugin || !config[platform]) return;
+      try { await AdMob.init(plugin, platform); impl = AdMob; } catch (e) { console.warn('AdMob init failed', e); }
+    },
+    /** Paced so ads never feel spammy; skipped after "remove ads". */
+    async maybeInterstitial() {
+      if (d().noAds) return false;
+      if (d().games < (config.interstitialFromGame ?? 3)) return false;
+      if (d().games % (config.interstitialEveryGames ?? 2) !== 0) return false;
+      if (Date.now() - d().lastInterstitial < (config.interstitialMinGapSec ?? 150) * 1000) return false;
+      try {
+        await impl.interstitial();
+        d().lastInterstitial = Date.now();
+        save.persist();
+        return true;
+      } catch (e) { console.warn('interstitial failed', e); return false; }
+    },
+    /** Rewarded ads stay available after "remove ads": they're the player's choice. */
+    async rewarded() { try { return await impl.rewarded(); } catch { return false; } },
+    privacy() { return impl.privacy(); },
+    get isMock() { return impl === Mock; }
+  };
+}

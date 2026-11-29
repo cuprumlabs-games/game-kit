@@ -1,0 +1,84 @@
+/**
+ * In-app purchases via RevenueCat (Google Play + App Store, receipts validated
+ * by RevenueCat, no own backend). Mock store in the browser.
+ *
+ *   const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save, onGrant });
+ *   await store.init();
+ *   const { ok } = await store.buy('coins_1500');
+ *
+ * product = {
+ *   id, kind: 'consumable' | 'non-consumable', price: '4,99 zł' (fallback label),
+ *   coins?: number, entitlement?: 'no_ads', theme?: 'sunset', ...anything for onGrant
+ * }
+ * Consumables are granted right after purchase. Non-consumables are re-applied
+ * from RevenueCat on every start (restore). Bundled coins are granted once.
+ */
+
+export function grantProduct(save, product, { replay = false, onGrant } = {}) {
+  const data = save.data;
+  if (product.entitlement === 'no_ads') data.noAds = true;
+  if (product.theme && !data.themes.includes(product.theme)) data.themes.push(product.theme);
+  const first = !data.purchases.includes(product.id);
+  if (product.kind === 'non-consumable' && first) data.purchases.push(product.id);
+  if (product.coins && !replay && (product.kind === 'consumable' || first)) data.coins += product.coins;
+  onGrant?.(product, { replay, first });
+  save.persist(true);
+}
+
+export function createStore({ products, keys = {}, save, onGrant }) {
+  const grant = (p, opts = {}) => grantProduct(save, p, { ...opts, onGrant });
+
+  const Mock = {
+    async price() { return null; },
+    async buy(p) { await new Promise((r) => setTimeout(r, 400)); grant(p); return { ok: true }; },
+    async restore() { return { ok: true }; }
+  };
+
+  const RC = {
+    p: null,
+    map: new Map(),
+    async init(plugin, apiKey) {
+      this.p = plugin;
+      await plugin.configure({ apiKey });
+      const { products: list } = await plugin.getProducts({ productIdentifiers: products.map((x) => x.id), type: 'NON_SUBSCRIPTION' });
+      for (const pr of list || []) this.map.set(pr.identifier, pr);
+      const { customerInfo } = await plugin.getCustomerInfo();
+      this.apply(customerInfo);
+    },
+    apply(info) {
+      const owned = new Set(info?.nonSubscriptionTransactions?.map((x) => x.productIdentifier) || []);
+      for (const p of products) if (p.kind === 'non-consumable' && owned.has(p.id)) grant(p, { replay: true });
+      if (info?.entitlements?.active?.no_ads) { save.data.noAds = true; save.persist(); }
+    },
+    async price(id) { return this.map.get(id)?.priceString || null; },
+    async buy(p) {
+      const sp = this.map.get(p.id);
+      if (!sp) return { ok: false };
+      try { await this.p.purchaseStoreProduct({ product: sp }); grant(p); return { ok: true }; }
+      catch (e) { return { ok: false, cancelled: !!e?.userCancelled }; }
+    },
+    async restore() {
+      try { const { customerInfo } = await this.p.restorePurchases(); this.apply(customerInfo); return { ok: true }; }
+      catch { return { ok: false }; }
+    }
+  };
+
+  let impl = Mock;
+  const find = (id) => products.find((p) => p.id === id);
+
+  return {
+    products,
+    async init() {
+      const cap = globalThis.Capacitor;
+      const plugin = cap?.Plugins?.Purchases;
+      const key = keys[cap?.getPlatform?.()];
+      if (!plugin || !key) return;
+      try { await RC.init(plugin, key); impl = RC; } catch (e) { console.warn('RevenueCat init failed', e); }
+    },
+    owned: (id) => save.data.purchases.includes(id),
+    async price(id) { return (await impl.price(id)) || find(id)?.price || ''; },
+    buy(id) { return impl.buy(find(id)); },
+    restore() { return impl.restore(); },
+    get isMock() { return impl === Mock; }
+  };
+}
