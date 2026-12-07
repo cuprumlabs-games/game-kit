@@ -1,0 +1,411 @@
+{
+  "name": "Cuprum Labs Telemetry",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cl-telemetry",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "cl-tel-webhook-post",
+      "name": "Webhook POST Telemetry",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 260],
+      "webhookId": "cl-telemetry-ingest"
+    },
+    {
+      "parameters": {
+        "jsCode": "const MAX_BODY_BYTES = 131072;\nconst MAX_EVENTS = 50;\nconst item = $input.first().json;\nconst body = item.body && typeof item.body === 'object' ? item.body : item;\n\nif (!body || typeof body !== 'object' || Array.isArray(body)) {\n  return [{ json: { _valid: false, error: 'Invalid JSON body' } }];\n}\n\nconst raw = JSON.stringify(body);\nconst rawLen = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(raw).length : raw.length;\nif (rawLen > MAX_BODY_BYTES) {\n  return [{ json: { _valid: false, error: 'Payload too large' } }];\n}\n\nconst game = typeof body.game === 'string' ? body.game.trim().slice(0, 64) : '';\nconst version = typeof body.version === 'string' ? body.version.trim().slice(0, 32) : '';\nconst install = typeof body.install === 'string' ? body.install.trim().slice(0, 64) : '';\nconst platform = typeof body.platform === 'string' && body.platform.trim() ? body.platform.trim().slice(0, 32) : 'web';\nconst events = body.events;\n\nif (!game || !install || !Array.isArray(events) || events.length === 0 || events.length > MAX_EVENTS) {\n  return [{ json: { _valid: false, error: 'Missing required fields or invalid events array' } }];\n}\n\nfunction hashError(msg, src, line) {\n  const input = `${msg}|${src}|${line}`;\n  let h = 0x811c9dc5;\n  for (let i = 0; i < input.length; i++) {\n    h ^= input.charCodeAt(i);\n    h = Math.imul(h, 0x01000193);\n  }\n  return (h >>> 0).toString(16).padStart(8, '0');\n}\n\nconst rows = [];\nfor (const ev of events) {\n  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {\n    return [{ json: { _valid: false, error: 'Invalid event object' } }];\n  }\n  const name = typeof ev.name === 'string' ? ev.name.trim().slice(0, 64) : '';\n  if (!name) {\n    return [{ json: { _valid: false, error: 'Event name is required' } }];\n  }\n  const tsMs = typeof ev.t === 'number' && Number.isFinite(ev.t) ? ev.t : Date.now();\n  const ts = new Date(tsMs).toISOString();\n  const rawProps = ev.props && typeof ev.props === 'object' && !Array.isArray(ev.props) ? ev.props : {};\n\n  const isError = name === 'error';\n  const cleanProps = {};\n  if (isError) {\n    const msg = String(rawProps.msg || 'Unknown error').slice(0, 500);\n    const src = String(rawProps.src || '').slice(0, 300);\n    const line = Number.isFinite(Number(rawProps.line)) ? Math.trunc(Number(rawProps.line)) : 0;\n    const stack = String(rawProps.stack || '').slice(0, 2048);\n    const hash = typeof rawProps.hash === 'string' && rawProps.hash ? rawProps.hash.slice(0, 32) : hashError(msg, src, line);\n    cleanProps.type = 'error';\n    cleanProps.msg = msg;\n    cleanProps.stack = stack;\n    cleanProps.src = src;\n    cleanProps.line = line;\n    cleanProps.hash = hash;\n  } else {\n    let count = 0;\n    for (const [k, v] of Object.entries(rawProps)) {\n      if (count >= 8) break;\n      const key = String(k).trim().slice(0, 64);\n      if (!key) continue;\n      if (typeof v === 'number' && Number.isFinite(v)) {\n        cleanProps[key] = v;\n        count++;\n      } else if (typeof v === 'string') {\n        cleanProps[key] = v.slice(0, 128);\n        count++;\n      }\n    }\n  }\n\n  rows.push({\n    json: {\n      _valid: true,\n      ts,\n      game,\n      version,\n      install,\n      platform,\n      name,\n      propsJson: JSON.stringify(cleanProps),\n      isError,\n      errorHash: cleanProps.hash || '',\n      errorMsg: cleanProps.msg || '',\n      errorSrc: cleanProps.src || '',\n      errorLine: cleanProps.line || 0\n    }\n  });\n}\n\nreturn rows;"
+      },
+      "id": "cl-tel-validate",
+      "name": "Validate & Flatten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 260]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "valid-check",
+              "leftValue": "={{ $json._valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cl-tel-if-valid",
+      "name": "Valid Payload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 260]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "cl-tel-resp-400",
+      "name": "Respond 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 420]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO cl_events (ts, game, version, install, platform, name, props)\nVALUES ($1::timestamptz, $2, $3, $4, $5, $6, $7::jsonb);",
+        "options": {
+          "queryReplacement": "={{ [$json.ts, $json.game, $json.version, $json.install, $json.platform, $json.name, $json.propsJson] }}"
+        }
+      },
+      "id": "cl-tel-pg-insert",
+      "name": "Insert cl_events",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [900, 140],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIAL_ID",
+          "name": "Postgres (uzupełnić przy imporcie)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "cl-tel-resp-200",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "executeOnce": true,
+      "position": [1140, 80]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "error-check",
+              "leftValue": "={{ $json.isError }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cl-tel-if-error",
+      "name": "IF Error Event",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 280]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO cl_seen_errors (game, error_hash, msg, src, line)\nVALUES ($1, $2, $3, $4, $5::int)\nON CONFLICT (game, error_hash) DO NOTHING\nRETURNING game, error_hash, msg, src, line;",
+        "options": {
+          "queryReplacement": "={{ [$json.game, $json.errorHash, $json.errorMsg, $json.errorSrc, $json.errorLine] }}"
+        }
+      },
+      "id": "cl-tel-pg-seen-error",
+      "name": "Insert New Error Pair",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "alwaysOutputData": false,
+      "position": [1140, 260],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIAL_ID",
+          "name": "Postgres (uzupełnić przy imporcie)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID || 'UZUPELNIJ_CHAT_ID' }}",
+        "text": "=⚠️ [{{ $json.game }}] Nowy błąd JS\n{{ $json.msg }}\nPlik: {{ $json.src }}:{{ $json.line }}\nHash: {{ $json.error_hash }}",
+        "additionalFields": {}
+      },
+      "id": "cl-tel-telegram-alert",
+      "name": "Telegram Error Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1380, 260],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram (uzupełnić przy imporcie)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "cl-telemetry-stats",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "cl-tel-webhook-stats",
+      "name": "Webhook GET Stats",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 620],
+      "webhookId": "cl-telemetry-stats"
+    },
+    {
+      "parameters": {
+        "jsCode": "const headers = $input.first().json.headers || {};\nconst provided = String(headers['x-panel-key'] ?? headers['X-Panel-Key'] ?? '').trim();\nconst expected = String((typeof $env !== 'undefined' && $env.TELEMETRY_PANEL_KEY) || '').trim();\nreturn [{ json: { _authorized: Boolean(expected && provided && provided === expected) } }];"
+      },
+      "id": "cl-tel-auth-check",
+      "name": "Check X-Panel-Key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 620]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "auth-check",
+              "leftValue": "={{ $json._authorized }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cl-tel-if-auth",
+      "name": "Authorized?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 620]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: 'Unauthorized' } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "cl-tel-resp-401",
+      "name": "Respond 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [900, 740]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH games AS (\n  SELECT DISTINCT game FROM cl_events\n),\ndau AS (\n  SELECT\n    game,\n    jsonb_agg(\n      jsonb_build_object('day', day, 'active_installs', active_installs)\n      ORDER BY day DESC\n    ) AS dau_7d\n  FROM (\n    SELECT\n      game,\n      TO_CHAR(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,\n      COUNT(DISTINCT install)::int AS active_installs\n    FROM cl_events\n    WHERE ts >= NOW() - INTERVAL '7 days'\n    GROUP BY game, TO_CHAR(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD')\n  ) d\n  GROUP BY game\n),\nlevels AS (\n  SELECT\n    game,\n    COALESCE(MAX(level), 0)::int AS max_level,\n    jsonb_agg(\n      jsonb_build_object('level', level, 'installs', installs)\n      ORDER BY level ASC\n    ) AS level_complete\n  FROM (\n    SELECT\n      game,\n      (props->>'level')::int AS level,\n      COUNT(DISTINCT install)::int AS installs\n    FROM cl_events\n    WHERE name = 'level_complete'\n      AND (props->>'level') ~ '^\\d+$'\n    GROUP BY game, (props->>'level')::int\n  ) l\n  GROUP BY game\n),\nerrors AS (\n  SELECT\n    game,\n    jsonb_agg(\n      jsonb_build_object(\n        'hash', error_hash,\n        'msg', msg,\n        'src', src,\n        'line', line,\n        'count', cnt,\n        'installs', installs,\n        'last_seen', last_seen\n      )\n      ORDER BY cnt DESC, last_seen DESC\n    ) AS top_errors\n  FROM (\n    SELECT\n      game,\n      COALESCE(props->>'hash', '') AS error_hash,\n      MAX(COALESCE(props->>'msg', '')) AS msg,\n      MAX(COALESCE(props->>'src', '')) AS src,\n      MAX(CASE WHEN (props->>'line') ~ '^\\d+$' THEN (props->>'line')::int ELSE 0 END) AS line,\n      COUNT(*)::int AS cnt,\n      COUNT(DISTINCT install)::int AS installs,\n      MAX(ts) AS last_seen,\n      ROW_NUMBER() OVER (PARTITION BY game ORDER BY COUNT(*) DESC, MAX(ts) DESC) AS rn\n    FROM cl_events\n    WHERE name = 'error'\n    GROUP BY game, COALESCE(props->>'hash', '')\n  ) e\n  WHERE rn <= 10\n  GROUP BY game\n)\nSELECT COALESCE(\n  jsonb_object_agg(\n    g.game,\n    jsonb_build_object(\n      'dau_7d', COALESCE(d.dau_7d, '[]'::jsonb),\n      'level_complete', COALESCE(l.level_complete, '[]'::jsonb),\n      'max_level', COALESCE(l.max_level, 0),\n      'top_errors', COALESCE(e.top_errors, '[]'::jsonb)\n    )\n  ),\n  '{}'::jsonb\n) AS games\nFROM games g\nLEFT JOIN dau d ON d.game = g.game\nLEFT JOIN levels l ON l.game = g.game\nLEFT JOIN errors e ON e.game = g.game;",
+        "options": {}
+      },
+      "id": "cl-tel-pg-stats",
+      "name": "Query Stats",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [900, 560],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIAL_ID",
+          "name": "Postgres (uzupełnić przy imporcie)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, games: $json.games || {} } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "cl-tel-resp-stats",
+      "name": "Respond 200 Stats",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1140, 560]
+    }
+  ],
+  "connections": {
+    "Webhook POST Telemetry": {
+      "main": [
+        [
+          {
+            "node": "Validate & Flatten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Flatten": {
+      "main": [
+        [
+          {
+            "node": "Valid Payload?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Payload?": {
+      "main": [
+        [
+          {
+            "node": "Insert cl_events",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF Error Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert cl_events": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Error Event": {
+      "main": [
+        [
+          {
+            "node": "Insert New Error Pair",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert New Error Pair": {
+      "main": [
+        [
+          {
+            "node": "Telegram Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook GET Stats": {
+      "main": [
+        [
+          {
+            "node": "Check X-Panel-Key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check X-Panel-Key": {
+      "main": [
+        [
+          {
+            "node": "Authorized?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorized?": {
+      "main": [
+        [
+          {
+            "node": "Query Stats",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Query Stats": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

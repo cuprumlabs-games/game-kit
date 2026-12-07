@@ -12,6 +12,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
+| telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania |
 | CI | `templates/android.yml` | GitHub Actions: APK do testów + podpisany AAB, prawdziwe reklamy tylko z tagu `v*` |
@@ -55,6 +56,33 @@ const ui = createUI({ save, i18n, ads, store, sound, themes: THEMES, renderTheme
    ```yaml
    - run: git config --global url."https://x-access-token:${{ secrets.GH_PAT }}@github.com/".insteadOf "https://github.com/"
    ```
+
+### Telemetria (`game-kit/telemetry`)
+
+Anonimowe zdarzenia postępu oraz wyłapywanie błędów JS (`window.onerror`, `unhandledrejection`) bez danych osobowych i bez identyfikatora reklamowego (tylko losowy UUID instalacji w `localStorage`).
+
+```js
+import { createTelemetry } from 'game-kit/telemetry';
+
+const telemetry = createTelemetry({
+  game: 'mojagra',
+  version: '1.0.0',
+  endpoint: TELEMETRY_ENDPOINT, // pusty lub enabled: false => nic nie wysyła
+  enabled: true
+});
+
+telemetry.track('session_start');
+telemetry.track('level_start', { level: 1 });
+telemetry.track('level_complete', { level: 1, moves: 12, score: 450 });
+telemetry.track('level_fail', { level: 2, moves: 20 });
+telemetry.track('purchase', { product: 'remove_ads' }); // bez kwot
+telemetry.track('rewarded_watch', { placement: 'revive' });
+```
+
+- **Błędy JS**: automatycznie wysyłane jako `error` (`msg`, `stack` max 2 KB, `src`, `line`, `hash`), deduplikowane w obrębie sesji po hashu `msg+src+line`.
+- **Limity i kolejka**: maks. 8 pól w `props` (wyłącznie skończone liczby i krótkie napisy do 128 znaków), kolejka offline w `localStorage` (maks. 200 zdarzeń), paczki po maks. 50 zdarzeń, maks. 500 zdarzeń dziennie na instalację.
+- **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
+- **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
 
 ## Wersjonowanie
 
