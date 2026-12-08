@@ -17,6 +17,7 @@ const KIT_DEFAULTS = () => ({
   theme: null,
   lastDaily: '',
   lastInterstitial: 0,
+  updateDismissed: null,
   settings: { sound: true, haptics: true, lang: null }
 });
 
