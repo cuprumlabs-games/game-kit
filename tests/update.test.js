@@ -430,3 +430,89 @@ test('autoCheck defaults to true on showHome and can be disabled via createUI or
     assert.equal(plugin4.calls.getInfo, 1);
   });
 });
+
+test('autoCheck does not trigger on showPause, then triggers once on showHome', async () => {
+  await withDom(async ({ layer, findAll }) => {
+    const plugin = makeMockPlugin({
+      updateAvailability: UPDATE_AVAILABILITY.UPDATE_AVAILABLE,
+      flexibleUpdateAllowed: true,
+      availableVersionCode: 77
+    });
+    globalThis.Capacitor = { getPlatform: () => 'android', Plugins: { AppUpdate: plugin } };
+
+    const { ui } = makeDeps('pl');
+    ui.initLayer(layer);
+
+    ui.showPause({ onResume: () => {}, onRestart: () => {}, onHome: () => {} });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(plugin.calls.getInfo, 0);
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 0);
+
+    const homeArgs = {
+      title: 'game',
+      colors: ['#fff'],
+      best: 0,
+      hasSaved: false,
+      onPlay: () => {},
+      onContinue: () => {},
+      onShop: () => {},
+      onSettings: () => {}
+    };
+    ui.showHome(homeArgs);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(plugin.calls.getInfo, 1);
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 1);
+
+    ui.showHome(homeArgs);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(plugin.calls.getInfo, 1);
+  });
+});
+
+test('restart persists save immediately before completeFlexibleUpdate', async () => {
+  await withDom(async ({ layer, findAll }) => {
+    const callOrder = [];
+    const mockSave = {
+      data: { updateDismissed: null },
+      persist(immediate) {
+        callOrder.push(['persist', immediate]);
+      }
+    };
+    const i18n = createI18n({ dicts: { pl: {}, en: {} } });
+    i18n.setLang('pl');
+    const ui = createUI({
+      save: mockSave,
+      i18n,
+      ads: { isMock: true },
+      store: { products: [] },
+      autoCheck: false
+    });
+    ui.initLayer(layer);
+
+    const plugin = makeMockPlugin({
+      installStatus: INSTALL_STATUS.DOWNLOADED,
+      availableVersionCode: 88
+    });
+    const origComplete = plugin.completeFlexibleUpdate;
+    plugin.completeFlexibleUpdate = async (...args) => {
+      callOrder.push(['completeFlexibleUpdate']);
+      return origComplete.apply(plugin, args);
+    };
+    globalThis.Capacitor = { getPlatform: () => 'android', Plugins: { AppUpdate: plugin } };
+
+    const updater = createUpdater({ ui, i18n, save: mockSave, autoCheck: false });
+    assert.equal(await updater.check(), true);
+
+    const card = findAll(layer, (el) => el.className.includes('card update'))[0];
+    const restartBtn = findAll(card, (el) => el.tagName === 'BUTTON' && el.textContent === 'Uruchom ponownie')[0];
+    assert.ok(restartBtn);
+
+    restartBtn.click();
+    await Promise.resolve();
+    assert.deepEqual(callOrder, [
+      ['persist', true],
+      ['completeFlexibleUpdate']
+    ]);
+    assert.equal(plugin.calls.completeFlexible, 1);
+  });
+});

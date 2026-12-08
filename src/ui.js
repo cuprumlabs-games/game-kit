@@ -210,6 +210,16 @@ export function createUI({
   let autoChecked = false;
   let boundUpdater = updater;
 
+  function scheduleAutoCheck() {
+    if (!autoCheck || autoChecked) return;
+    autoChecked = true;
+    const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
+    schedule(() => {
+      const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
+      if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
+    });
+  }
+
   function overlay(content, { cls = '', dismiss = null } = {}) {
     const card = h('div', { class: `card ${cls}` }, content);
     const el = h('div', { class: 'overlay' }, card);
@@ -220,14 +230,6 @@ export function createUI({
       el.classList.remove('in');
       el.classList.add('out');
       setTimeout(() => el.remove(), 260);
-    }
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
     }
     return close;
   }
@@ -295,14 +297,7 @@ export function createUI({
         h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`),
         h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`))
     ], { cls: 'home' });
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
-    }
+    scheduleAutoCheck();
     return close;
   }
 
@@ -313,14 +308,6 @@ export function createUI({
       h('button', { class: 'btn soft', onclick: () => { close(); onRestart(); } }, t('pause.restart')),
       h('button', { class: 'btn ghost', onclick: () => { close(); onHome(); } }, t('pause.home'))
     ], { dismiss: onResume });
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
-    }
     return close;
   }
 
@@ -359,14 +346,6 @@ export function createUI({
         h('button', { class: canContinue ? 'btn soft' : 'btn primary', onclick: () => { close(); onAgain(); } }, `↻ ${t('over.again')}`),
         h('button', { class: 'btn ghost', onclick: () => { close(); onHome(); } }, t('over.home')))
     ], { cls: 'gameover' });
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
-    }
     return close;
   }
 
@@ -438,14 +417,6 @@ export function createUI({
       h('button', { class: 'btn primary', onclick: () => { close(); onClose(); } }, t('common.close'))
     ], { cls: 'shop', dismiss: onClose });
     render();
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
-    }
     return close;
   }
 
@@ -493,14 +464,6 @@ export function createUI({
         }, t('bug.submit')),
         h('button', { type: 'button', class: 'btn ghost', onclick: () => { close(); onClose?.(); } }, t('bug.back')))
     ], { cls: 'bug', dismiss: () => onClose?.() });
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
-    }
     return close;
   }
 
@@ -529,14 +492,6 @@ export function createUI({
       !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
       h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
     ], { cls: 'settings', dismiss: () => onClose?.() });
-    if (autoCheck && !autoChecked) {
-      autoChecked = true;
-      const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
-      schedule(() => {
-        const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
-        if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
-      });
-    }
     return close;
   }
 

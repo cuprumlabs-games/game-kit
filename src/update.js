@@ -135,6 +135,7 @@ export function createUpdater({ ui, i18n, save, autoCheck = true, plugin, now = 
     async function handlePrimary() {
       if (stage === 'downloaded') {
         primaryBtn.disabled = true;
+        save?.persist?.(true);
         try {
           await activePlugin.completeFlexibleUpdate?.();
         } catch {
