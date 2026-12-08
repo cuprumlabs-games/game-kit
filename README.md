@@ -8,7 +8,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
-| ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, toasty |
+| ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
@@ -27,7 +27,7 @@ npm test
 ## Użycie w grze
 
 ```json
-"dependencies": { "game-kit": "github:cuprumlabs-games/game-kit#v1.0.0" },
+"dependencies": { "game-kit": "github:cuprumlabs-games/game-kit#v1.1.0" },
 "devDependencies": { "esbuild": "^0.28.0" }
 ```
 
@@ -44,8 +44,23 @@ const i18n = createI18n({ dicts: { pl, en } });
 i18n.setLang(save.data.settings.lang || i18n.detect());
 const ads = createAds({ config: ADS, save, t: i18n.t });
 const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save });
-const ui = createUI({ save, i18n, ads, store, sound, themes: THEMES, renderThemePreview });
+const ui = createUI({
+  save, i18n, ads, store, sound, themes: THEMES, renderThemePreview,
+  game: { name: 'MojaGra', version: '1.0.0', context: () => `level=${level}` }
+});
 ```
+
+## Zgłaszanie błędów (e-mail)
+
+Od wersji `1.1.0` ekran ustawień (`ui.showSettings`) ma przycisk **„Zgłoś błąd”** (nad „Prywatność i reklamy”), który otwiera okno `ui.showBugReport`:
+
+- **`createUI({ ..., game, supportEmail, bugReport })`**:
+  - `game`: `{ name, version, context }` — `context` może być stringiem, obiektem prostym lub funkcją `() => ...` (np. numer poziomu).
+  - `supportEmail`: domyślnie `'games@cuprumlabs.pl'`.
+  - `bugReport`: domyślnie `true`; ustaw `false` w `createUI` lub w `ui.showSettings({ onClose, bugReport: false })`, aby ukryć przycisk w ustawieniach.
+- **`ui.showBugReport({ gameName, version, context, onClose })`**: otwiera overlay bezpośrednio (można podać inne dane niż w `createUI`).
+- **Format `mailto:`**: temat `[<gameName> <version>] Zgłoszenie błędu`, treść z opisem gracza, opcjonalnym urządzeniem i danymi technicznymi pod kreską (`Gra`, `Wersja`, `Język`, `Platforma`, skrócony `userAgent`, rozmiar ekranu, opcjonalny `context`). Adres, temat i treść są kodowane przez `encodeURIComponent`, a opis jest przycinany tak, by cały URL nie przekroczył ok. 1800 znaków. Nie dołącza zapisu gry (`save`), ID reklamowych ani danych osobowych.
+- **Otwieranie w przeglądarce i Capacitor (Android WebView)**: domyślnie wywołuje `window.location.href = url`, co w przeglądarce oraz w standardowym `BridgeWebViewClient` Capacitora przechwytuje schemat `mailto:` i uruchamia natywną intencję `Intent.ACTION_VIEW` bez dokładania wtyczek czy `<queries>` w `AndroidManifest.xml`. Jeśli gra ma zarejestrowany `Capacitor.Plugins.AppLauncher.openUrl` (`@capacitor/app-launcher`) lub `App.openUrl`, `ui.js` używa go w pierwszej kolejności i w razie niepowodzenia wraca do `window.location.href`. Przy aktualizacji gry warto potwierdzić otwarcie klienta poczty w debugowym APK na urządzeniu.
 
 ### Prywatne repo a GitHub Actions
 

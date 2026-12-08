@@ -1,6 +1,6 @@
 {
   "name": "game-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Shared modules for Cuprum Labs games: save, audio/haptics, fx, glossy sprites, AdMob, RevenueCat, i18n, UI overlays, single-file build, Android CI.",
   "private": true,
   "type": "module",

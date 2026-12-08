@@ -117,6 +117,20 @@ select option { color: #000; }
 .howto { text-align: left; color: var(--ink-soft); font-weight: 600; }
 .howto summary { font-weight: 800; color: #fff; padding: 8px 6px; cursor: pointer; }
 .howto p { margin: 4px 6px 8px; line-height: 1.35; }
+.card.settings .btn.ghost, .card.bug .btn.ghost { min-height: 48px; }
+
+/* bug report */
+.card.bug { text-align: left; overflow: hidden; padding: 22px 20px 18px; }
+.card.bug h2 { text-align: center; }
+.bug-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; flex: 1 1 auto; touch-action: pan-y; }
+.bug-field { display: flex; flex-direction: column; gap: 4px; }
+.bug-field span { font-size: 14px; font-weight: 800; color: var(--ink); }
+.bug-field input, .bug-field textarea { width: 100%; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; padding: 10px 12px; outline: none; user-select: text; -webkit-user-select: text; touch-action: auto; }
+.bug-field input::placeholder, .bug-field textarea::placeholder { color: rgba(255,255,255,.45); }
+.bug-field input:focus, .bug-field textarea:focus { border-color: var(--accent); background: rgba(255,255,255,.14); }
+.bug-field textarea { resize: vertical; min-height: 84px; line-height: 1.35; }
+.bug-note { margin: 0; font-size: 12px; line-height: 1.35; color: var(--ink-soft); background: rgba(0,0,0,.22); border-radius: 12px; padding: 8px 10px; }
+.bug-actions { display: flex; flex-direction: column; gap: 10px; flex: none; }
 
 /* toast */
 .toast { position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 22px); transform: translate(-50%, 20px); opacity: 0; z-index: 10; padding: 10px 18px; border-radius: 16px; background: rgba(20,12,48,.92); border: 1px solid var(--glass-edge); font-weight: 800; font-size: 17px; white-space: nowrap; transition: transform .3s cubic-bezier(.2,1.4,.4,1), opacity .2s; pointer-events: none; }
