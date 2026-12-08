@@ -117,7 +117,13 @@ select option { color: #000; }
 .howto { text-align: left; color: var(--ink-soft); font-weight: 600; }
 .howto summary { font-weight: 800; color: #fff; padding: 8px 6px; cursor: pointer; }
 .howto p { margin: 4px 6px 8px; line-height: 1.35; }
-.card.settings .btn.ghost, .card.bug .btn.ghost { min-height: 48px; }
+.card.settings .btn.ghost, .card.bug .btn.ghost, .card.update .btn.ghost { min-height: 48px; }
+
+/* update */
+.update-ver { font-size: 13px; font-weight: 800; color: var(--accent); letter-spacing: .5px; }
+.update-msg { margin: 0; color: var(--ink-soft); font-size: 16px; line-height: 1.4; font-weight: 600; }
+.update-progress { height: 8px; border-radius: 999px; background: rgba(255,255,255,.14); overflow: hidden; }
+.update-progress > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ffe27a, #3ddc84); border-radius: 999px; transition: width .2s ease-out; }
 
 /* bug report */
 .card.bug { text-align: left; overflow: hidden; padding: 22px 20px 18px; }

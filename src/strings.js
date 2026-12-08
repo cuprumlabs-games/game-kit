@@ -72,7 +72,16 @@ export const KIT_STRINGS = {
     "ads.close": "Zamknij",
     "ads.reward": "Nagroda za {s}s",
     "ads.claim": "Odbierz nagrodę",
-    "ads.unavailable": "Reklama jest teraz niedostępna"
+    "ads.unavailable": "Reklama jest teraz niedostępna",
+    "update.title": "Dostępna nowa wersja",
+    "update.message": "Ukazała się nowsza wersja gry. Pobierz ją w tle, nie przerywając zabawy.",
+    "update.version": "Wersja {v}",
+    "update.now": "Aktualizuj",
+    "update.later": "Później",
+    "update.downloading": "Pobieranie aktualizacji w tle…",
+    "update.downloadingProgress": "Pobieranie aktualizacji… {p}%",
+    "update.ready": "Aktualizacja jest gotowa. Uruchom ponownie grę, aby ją zainstalować.",
+    "update.restart": "Uruchom ponownie"
   },
   "en": {
     "home.play": "Play",
@@ -145,6 +154,15 @@ export const KIT_STRINGS = {
     "ads.close": "Close",
     "ads.reward": "Reward in {s}s",
     "ads.claim": "Claim reward",
-    "ads.unavailable": "No ad available right now"
+    "ads.unavailable": "No ad available right now",
+    "update.title": "New version available",
+    "update.message": "A newer version of the game is available. Download it in the background.",
+    "update.version": "Version {v}",
+    "update.now": "Update",
+    "update.later": "Later",
+    "update.downloading": "Downloading update in the background…",
+    "update.downloadingProgress": "Downloading update… {p}%",
+    "update.ready": "Update is ready. Restart the game to finish installing.",
+    "update.restart": "Restart"
   }
 };

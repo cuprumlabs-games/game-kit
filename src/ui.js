@@ -9,6 +9,8 @@
  * Game-specific strings: 'app.tagline', 'home.*', 'howto.text', 'product.<id>', 'product.<id>.desc', 'theme.<id>'.
  */
 
+import { createUpdater } from './update.js';
+
 export const DEFAULT_SUPPORT_EMAIL = 'games@cuprumlabs.pl';
 export const MAX_MAILTO_LENGTH = 1800;
 
@@ -197,12 +199,26 @@ export function createUI({
   supportEmail = DEFAULT_SUPPORT_EMAIL,
   game = {},
   bugReport = true,
+  autoCheck = true,
+  updater = null,
   openUrl
 }) {
   const { t } = i18n;
   const fmt = (n) => i18n.fmt(n);
   const d = () => save.data;
   let layer;
+  let autoChecked = false;
+  let boundUpdater = updater;
+
+  function scheduleAutoCheck() {
+    if (!autoCheck || autoChecked) return;
+    autoChecked = true;
+    const schedule = globalThis.queueMicrotask || ((fn) => Promise.resolve().then(fn));
+    schedule(() => {
+      const active = boundUpdater || createUpdater({ ui: api, i18n, save, autoCheck });
+      if (active.autoCheck !== false && !active._hasChecked?.()) active.check();
+    });
+  }
 
   function overlay(content, { cls = '', dismiss = null } = {}) {
     const card = h('div', { class: `card ${cls}` }, content);
@@ -281,6 +297,7 @@ export function createUI({
         h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`),
         h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`))
     ], { cls: 'home' });
+    scheduleAutoCheck();
     return close;
   }
 
@@ -478,8 +495,12 @@ export function createUI({
     return close;
   }
 
-  return {
+  const api = {
     h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport,
     initLayer(root) { layer = root; }
   };
+  Object.defineProperty(api, Symbol.for('game-kit.updater'), {
+    value: { bind(u) { boundUpdater = u; } }
+  });
+  return api;
 }

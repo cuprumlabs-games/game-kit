@@ -9,6 +9,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
+| update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
@@ -39,6 +40,7 @@ import { createI18n } from 'game-kit/i18n';
 import { createAds } from 'game-kit/ads';
 import { createStore } from 'game-kit/iap';
 import { createUI } from 'game-kit/ui';
+import { createUpdater } from 'game-kit/update';
 
 const save = createSave({ key: 'mojagra.v1', defaults: { best: 0, theme: 'neon', themes: ['neon'] } });
 const i18n = createI18n({ dicts: { pl, en } });
@@ -49,6 +51,9 @@ const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES, renderThemePreview,
   game: { name: 'MojaGra', version: '1.0.0', context: () => `level=${level}` }
 });
+const updater = createUpdater({ ui, i18n, save });
+// po pokazaniu ekranu startowego (ui.showHome):
+updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
 
 ## Zgłaszanie błędów (e-mail)
@@ -62,6 +67,36 @@ Od wersji `1.1.0` ekran ustawień (`ui.showSettings`) ma przycisk **„Zgłoś b
 - **`ui.showBugReport({ gameName, version, context, onClose })`**: otwiera overlay bezpośrednio (można podać inne dane niż w `createUI`).
 - **Format `mailto:`**: temat `[<gameName> <version>] Zgłoszenie błędu`, treść z opisem gracza, opcjonalnym urządzeniem i danymi technicznymi pod kreską (`Gra`, `Wersja`, `Język`, `Platforma`, skrócony `userAgent`, rozmiar ekranu, opcjonalny `context`). Adres, temat i treść są kodowane przez `encodeURIComponent`, a opis jest przycinany tak, by cały URL nie przekroczył ok. 1800 znaków. Nie dołącza zapisu gry (`save`), ID reklamowych ani danych osobowych.
 - **Otwieranie w przeglądarce i Capacitor (Android WebView)**: domyślnie wywołuje `window.location.href = url`, co w przeglądarce oraz w standardowym `BridgeWebViewClient` Capacitora przechwytuje schemat `mailto:` i uruchamia natywną intencję `Intent.ACTION_VIEW` bez dokładania wtyczek czy `<queries>` w `AndroidManifest.xml`. Jeśli gra ma zarejestrowany `Capacitor.Plugins.AppLauncher.openUrl` (`@capacitor/app-launcher`) lub `App.openUrl`, `ui.js` używa go w pierwszej kolejności i w razie niepowodzenia wraca do `window.location.href`. Przy aktualizacji gry warto potwierdzić otwarcie klienta poczty w debugowym APK na urządzeniu.
+
+## Okno „Dostępna nowa wersja” (`game-kit/update`)
+
+Od wersji `1.2.0` gracz może zaktualizować grę jednym dotknięciem bez szukania jej w Sklepie Play — na ekranie startowym pojawia się okno `ui.overlay` **„Dostępna nowa wersja”** (tryb *flexible* Google Play In-App Updates).
+
+- **Wybór wtyczki — `@capawesome/capacitor-app-update`**: używa oficjalnego natywnego API **Google Play In-App Updates** (pobieranie w tle `startFlexibleUpdate`, zdarzenia postępu `onFlexibleUpdateStateChange`, instalacja `completeFlexibleUpdate`), jest aktywnie utrzymywana dla aktualnego Capacitora i nie wymaga własnego serwera ani ręcznie aktualizowanego pliku z numerem wersji.
+- **Instalacja w grze**:
+  ```bash
+  npm i @capawesome/capacitor-app-update
+  npx cap sync android
+  ```
+- **Wpięcie w `src/main.js`**:
+  ```js
+  import { createUpdater } from 'game-kit/update';
+
+  const updater = createUpdater({ ui, i18n, save }); // autoCheck: true domyślnie
+  ui.showHome({ ... });
+  updater.check(); // po pokazaniu ekranu startowego, nie w trakcie rozgrywki
+  ```
+  Opcję `autoCheck` (domyślnie `true`) można wyłączyć w `createUI({ ..., autoCheck: false })` lub `createUpdater({ ..., autoCheck: false })`. Gdy `autoCheck` jest włączone, pierwsze wywołanie `ui.showHome(...)` samo wyzwoli sprawdzenie aktualizacji (z deduplikacją, jeśli gra wywoła też `updater.check()`).
+- **Zachowanie**:
+  - **„Aktualizuj”** uruchamia pobieranie w tle w trybie *flexible*, pokazuje postęp, a po pobraniu zmienia przycisk na **„Uruchom ponownie”** (`completeFlexibleUpdate()`). Gracz może też ukryć okno przyciskiem **„Później”** w trakcie pobierania i wrócić do niego po zakończeniu pobierania.
+  - **„Później”** wycisza okno dla tej konkretnej wersji (`availableVersionCode`) na **24 h** (zapis w `save.data.updateDismissed`). Nowsza wersja lub upływ 24 h ponownie pokaże okno.
+  - **Web, brak wtyczki, brak internetu, błąd API**: `check()` nic nie robi, nie pokazuje okna i nie rzuca błędów.
+- **Ograniczenie**: Google Play In-App Updates działa **wyłącznie dla instalacji ze Sklepu Play** (produkcja, test otwarty, test zamknięty, test wewnętrzny). **Nie zadziała** dla debugowego APK pobranego z GitHub Actions ani ręcznie wgranego przez `adb install`, ponieważ aplikacja musi być zainstalowana przez Sklep Play i mieć w Sklepie wyższy `versionCode`.
+- **Jak sprawdzić na telefonie (test zamknięty)**:
+  1. Zainstaluj grę na telefonie z aktywnej ścieżki **testu zamkniętego** w Google Play (z niższym `versionCode`).
+  2. Wgraj do tej samej ścieżki testu zamkniętego nowy podpisany AAB z wyższym `versionCode` i poczekaj, aż aktualizacja będzie dostępna dla testerów.
+  3. Uruchom wcześniej zainstalowaną wersję gry — po pojawieniu się ekranu startowego powinno wyświetlić się okno „Dostępna nowa wersja”.
+  4. Zweryfikuj **„Później”** (brak ponownego okna przez 24 h) oraz **„Aktualizuj”** → **„Uruchom ponownie”** (pobranie w tle i restart do nowej wersji).
 
 ### Prywatne repo a GitHub Actions
 

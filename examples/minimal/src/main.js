@@ -8,6 +8,7 @@ import { createI18n } from '../../../src/i18n.js';
 import { createAds } from '../../../src/ads.js';
 import { createStore } from '../../../src/iap.js';
 import { createUI, h } from '../../../src/ui.js';
+import { createUpdater } from '../../../src/update.js';
 import { Sound, makeHaptics } from '../../../src/audio.js';
 import { FX } from '../../../src/fx.js';
 import { makeBlockSprite } from '../../../src/gfx.js';
@@ -42,6 +43,7 @@ const ui = createUI({
   renderThemePreview: (th) => h('div', { class: 'theme-prev', style: `background:${th.bg}` }, h('div', { style: `width:40px;height:40px;border-radius:10px;background:${th.color}` }))
 });
 ui.initLayer(document.getElementById('layer'));
+const updater = createUpdater({ ui, i18n, save });
 const hud = ui.createHud(document.getElementById('ui'), { onPause: () => {}, onCoins: () => ui.showShop({ onClose: () => {}, refresh: () => hud.refresh() }) });
 
 // --- tiny game
@@ -68,4 +70,5 @@ document.getElementById('splash')?.remove();
 ui.showHome({ title: 'demo', colors: ['#ff4f6d', '#ffd23f', '#22c7ee', '#3ddc84'], best: save.data.best, hasSaved: false,
   onPlay: () => {}, onContinue: () => {}, onShop: () => ui.showShop({ onClose: () => {}, onTheme: () => resize(), refresh: () => hud.refresh() }),
   onSettings: () => ui.showSettings({ onClose: () => {} }) });
-if (location.search.includes('debug')) window.__kit = { save, ui, hud };
+updater.check();
+if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater };
