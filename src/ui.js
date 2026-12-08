@@ -1,13 +1,176 @@
 /**
- * DOM overlays shared by every game: HUD, home, pause, game over, shop, settings.
+ * DOM overlays shared by every game: HUD, home, pause, game over, shop, settings, bug report.
  *
- *   const ui = createUI({ save, i18n, ads, store, sound, themes, renderThemePreview });
+ *   const ui = createUI({ save, i18n, ads, store, sound, themes, renderThemePreview, game: { name, version, context } });
  *   ui.initLayer(document.getElementById('layer'));
  *   const hud = ui.createHud(document.getElementById('ui'), { onPause, onCoins });
  *
  * themes: [{ id, price, accent, ... }]  (any shape; renderThemePreview(theme) returns a DOM node)
  * Game-specific strings: 'app.tagline', 'home.*', 'howto.text', 'product.<id>', 'product.<id>.desc', 'theme.<id>'.
  */
+
+export const DEFAULT_SUPPORT_EMAIL = 'games@cuprumlabs.pl';
+export const MAX_MAILTO_LENGTH = 1800;
+
+const SENSITIVE_CONTEXT_KEY = /^(save|storage|localStorage|purchases|coins|lastDaily|lastInterstitial|noAds|themes|adId|advertisingId|gaid|idfa|token|email|phone|userId|customerInfo|password|secret)$/i;
+
+const MAIL_LABELS = {
+  pl: {
+    'bug.mailSubject': 'Zgłoszenie błędu',
+    'bug.mailDesc': 'Opis',
+    'bug.mailDevice': 'Urządzenie',
+    'bug.mailGame': 'Gra',
+    'bug.mailVersion': 'Wersja',
+    'bug.mailLang': 'Język',
+    'bug.mailPlatform': 'Platforma',
+    'bug.mailSystem': 'System',
+    'bug.mailScreen': 'Ekran',
+    'bug.mailContext': 'Kontekst'
+  },
+  en: {
+    'bug.mailSubject': 'Bug report',
+    'bug.mailDesc': 'Description',
+    'bug.mailDevice': 'Device',
+    'bug.mailGame': 'Game',
+    'bug.mailVersion': 'Version',
+    'bug.mailLang': 'Language',
+    'bug.mailPlatform': 'Platform',
+    'bug.mailSystem': 'System',
+    'bug.mailScreen': 'Screen',
+    'bug.mailContext': 'Context'
+  }
+};
+
+/** Shortens navigator.userAgent to OS and device model without browser bloat. */
+export function shortenUserAgent(ua) {
+  const raw = String(ua || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/\(([^)]+)\)/);
+  if (!match) return raw.slice(0, 80);
+  const inner = match[1];
+  if (/Android/i.test(inner)) {
+    const parts = inner.split(';')
+      .map((p) => p.replace(/\s*Build\/.*$/i, '').trim())
+      .filter((p) => p && !/^(Linux|U|K|wv|Mobile)$/i.test(p));
+    return parts.join('; ').slice(0, 80);
+  }
+  if (/iPhone|iPad|iPod/i.test(inner)) {
+    const device = inner.match(/iPhone|iPad|iPod/i)?.[0] || '';
+    const os = inner.match(/OS\s+([\d_]+)/i)?.[1]?.replace(/_/g, '.');
+    return [device, os ? `iOS ${os}` : ''].filter(Boolean).join('; ');
+  }
+  return inner.slice(0, 80);
+}
+
+function sanitizeContext(context) {
+  let value;
+  try { value = typeof context === 'function' ? context() : context; }
+  catch { return ''; }
+  if (value == null || value === '') return '';
+  if (typeof value === 'object') {
+    const pairs = [];
+    for (const [k, v] of Object.entries(value)) {
+      if (SENSITIVE_CONTEXT_KEY.test(k) || v == null || typeof v === 'object' || typeof v === 'function') continue;
+      pairs.push(`${k}=${String(v).trim()}`);
+    }
+    return pairs.join(', ').slice(0, 200);
+  }
+  return String(value).trim().slice(0, 200);
+}
+
+function fitEncoded(str, maxEncodedLen, suffix = '...') {
+  if (encodeURIComponent(str).length <= maxEncodedLen) return str;
+  const sufEncLen = encodeURIComponent(suffix).length;
+  if (maxEncodedLen <= sufEncLen) return '';
+  const chars = Array.from(str);
+  let lo = 0;
+  let hi = chars.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (encodeURIComponent(chars.slice(0, mid).join('')).length + sufEncLen <= maxEncodedLen) lo = mid;
+    else hi = mid - 1;
+  }
+  return chars.slice(0, lo).join('') + suffix;
+}
+
+/** Builds a mailto: URL capped to maxUrlLength without game save or personal data. */
+export function buildBugReportMailto({
+  supportEmail = DEFAULT_SUPPORT_EMAIL,
+  gameName = '',
+  version = '',
+  context,
+  description = '',
+  device = '',
+  lang,
+  platform,
+  userAgent,
+  screen,
+  t,
+  maxUrlLength = MAX_MAILTO_LENGTH
+} = {}) {
+  const email = String(supportEmail || DEFAULT_SUPPORT_EMAIL).trim();
+  const resolvedLang = String(lang || globalThis.document?.documentElement?.lang || globalThis.navigator?.language || 'en').trim();
+  const fallbackDict = resolvedLang.toLowerCase().startsWith('pl') ? MAIL_LABELS.pl : MAIL_LABELS.en;
+  const tr = (key) => {
+    if (t) {
+      const val = t(key);
+      if (val && val !== key) return val;
+    }
+    return fallbackDict[key] || key;
+  };
+
+  const resolvedGame = String(gameName || '').trim();
+  const resolvedVersion = String(version || '').trim();
+  const resolvedPlatform = String(platform || globalThis.Capacitor?.getPlatform?.() || 'web').trim();
+  const resolvedUA = shortenUserAgent(userAgent ?? globalThis.navigator?.userAgent ?? '');
+  const resolvedScreen = String(screen || (
+    globalThis.window?.innerWidth && globalThis.window?.innerHeight
+      ? `${globalThis.window.innerWidth}x${globalThis.window.innerHeight}`
+      : (globalThis.screen?.width && globalThis.screen?.height ? `${globalThis.screen.width}x${globalThis.screen.height}` : '')
+  )).trim();
+  const resolvedContext = sanitizeContext(context);
+
+  const tag = [resolvedGame, resolvedVersion].filter(Boolean).join(' ');
+  const subject = tag ? `[${tag}] ${tr('bug.mailSubject')}` : tr('bug.mailSubject');
+  const prefix = `mailto:${email}?subject=${encodeURIComponent(subject)}&body=`;
+  const budget = Math.max(0, maxUrlLength - prefix.length);
+
+  const techLines = [
+    '---',
+    `${tr('bug.mailGame')}: ${resolvedGame || '-'}`,
+    `${tr('bug.mailVersion')}: ${resolvedVersion || '-'}`,
+    `${tr('bug.mailLang')}: ${resolvedLang}`,
+    `${tr('bug.mailPlatform')}: ${resolvedPlatform}`,
+    resolvedUA ? `${tr('bug.mailSystem')}: ${resolvedUA}` : null,
+    resolvedScreen ? `${tr('bug.mailScreen')}: ${resolvedScreen}` : null,
+    resolvedContext ? `${tr('bug.mailContext')}: ${resolvedContext}` : null
+  ].filter(Boolean);
+
+  const cleanDesc = String(description || '').trim();
+  const cleanDevice = String(device || '').trim();
+  const tailParts = [];
+  if (cleanDevice) tailParts.push(`${tr('bug.mailDevice')}: ${cleanDevice}`);
+  tailParts.push(techLines.join('\n'));
+  const tail = tailParts.join('\n\n');
+
+  let body;
+  if (cleanDesc) {
+    const descHeader = `${tr('bug.mailDesc')}:\n`;
+    const reserved = encodeURIComponent(`${descHeader}\n\n${tail}`).length;
+    const descBudget = budget - reserved;
+    if (descBudget > 0) {
+      const fittedDesc = fitEncoded(cleanDesc, descBudget);
+      body = fittedDesc ? `${descHeader}${fittedDesc}\n\n${tail}` : tail;
+    } else {
+      body = fitEncoded(tail, budget);
+    }
+  } else {
+    body = fitEncoded(tail, budget);
+  }
+
+  if (encodeURIComponent(body).length > budget) body = fitEncoded(body, budget);
+  return `${prefix}${encodeURIComponent(body)}`;
+}
 
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -22,7 +185,20 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
-export function createUI({ save, i18n, ads, store, sound, themes = [], renderThemePreview, freeCoinsReward = 50 }) {
+export function createUI({
+  save,
+  i18n,
+  ads,
+  store,
+  sound,
+  themes = [],
+  renderThemePreview,
+  freeCoinsReward = 50,
+  supportEmail = DEFAULT_SUPPORT_EMAIL,
+  game = {},
+  bugReport = true,
+  openUrl
+}) {
   const { t } = i18n;
   const fmt = (n) => i18n.fmt(n);
   const d = () => save.data;
@@ -227,7 +403,54 @@ export function createUI({ save, i18n, ads, store, sound, themes = [], renderThe
     return close;
   }
 
-  function showSettings({ onClose, extraRows = [] }) {
+  async function openMailto(url) {
+    if (openUrl) { openUrl(url); return; }
+    const opener = globalThis.Capacitor?.Plugins?.AppLauncher?.openUrl
+      || globalThis.Capacitor?.Plugins?.App?.openUrl;
+    if (opener) {
+      try {
+        const res = await opener({ url });
+        if (res?.completed !== false) return;
+      } catch { /* fall back to window.location.href */ }
+    }
+    if (globalThis.window?.location) globalThis.window.location.href = url;
+    else if (globalThis.location) globalThis.location.href = url;
+  }
+
+  /** Bug report dialog that opens a pre-filled mailto: draft in the user's email client. */
+  function showBugReport({ gameName = game?.name, version = game?.version, context = game?.context, onClose } = {}) {
+    const deviceInput = h('input', { type: 'text', placeholder: t('bug.devicePlaceholder'), maxlength: 120, autocomplete: 'off' });
+    const descInput = h('textarea', { rows: 3, placeholder: t('bug.descPlaceholder') });
+    const close = overlay([
+      h('h2', {}, t('bug.title')),
+      h('div', { class: 'bug-body' },
+        h('label', { class: 'bug-field' }, h('span', {}, t('bug.deviceLabel')), deviceInput),
+        h('label', { class: 'bug-field' }, h('span', {}, t('bug.descLabel')), descInput),
+        h('p', { class: 'bug-note' }, t('bug.info'))),
+      h('div', { class: 'bug-actions' },
+        h('button', {
+          type: 'button',
+          class: 'btn primary',
+          onclick: () => {
+            const url = buildBugReportMailto({
+              supportEmail,
+              gameName: gameName || globalThis.document?.title || '',
+              version,
+              context,
+              description: descInput.value,
+              device: deviceInput.value,
+              lang: i18n.lang,
+              t
+            });
+            openMailto(url);
+          }
+        }, t('bug.submit')),
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => { close(); onClose?.(); } }, t('bug.back')))
+    ], { cls: 'bug', dismiss: () => onClose?.() });
+    return close;
+  }
+
+  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport } = {}) {
     const row = (label, key) => {
       const btn = h('button', { class: `switch ${d().settings[key] ? 'on' : ''}`, 'aria-label': label }, h('i'));
       btn.onclick = () => {
@@ -248,14 +471,15 @@ export function createUI({ save, i18n, ads, store, sound, themes = [], renderThe
       h('div', { class: 'set-row' }, h('span', {}, t('settings.lang')), lang),
       ...extraRows,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
+      showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
       !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
-      h('button', { class: 'btn primary', onclick: () => { close(); onClose(); } }, t('common.close'))
-    ], { cls: 'settings', dismiss: onClose });
+      h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
+    ], { cls: 'settings', dismiss: () => onClose?.() });
     return close;
   }
 
   return {
-    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings,
+    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport,
     initLayer(root) { layer = root; }
   };
 }

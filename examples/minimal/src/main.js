@@ -38,6 +38,7 @@ const store = createStore({ products: PRODUCTS, save });
 const theme = () => THEMES.find((x) => x.id === save.data.theme) || THEMES[0];
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES,
+  game: { name: 'Demo', version: '1.1.0', context: () => `score=${score}` },
   renderThemePreview: (th) => h('div', { class: 'theme-prev', style: `background:${th.bg}` }, h('div', { style: `width:40px;height:40px;border-radius:10px;background:${th.color}` }))
 });
 ui.initLayer(document.getElementById('layer'));
