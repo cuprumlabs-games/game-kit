@@ -18,6 +18,7 @@ const KIT_DEFAULTS = () => ({
   lastDaily: '',
   lastInterstitial: 0,
   updateDismissed: null,
+  review: { days: [], moments: 0, asks: 0, lastAsk: 0 },
   settings: { sound: true, haptics: true, lang: null }
 });
 
@@ -30,7 +31,13 @@ export function createSave({ key, defaults = {}, storage = globalThis.localStora
       const raw = JSON.parse(storage?.getItem(key));
       if (!raw) return base();
       const d = base();
-      return { ...d, ...raw, settings: { ...d.settings, ...raw.settings } };
+      const rawReview = raw.review && typeof raw.review === 'object' ? raw.review : {};
+      return {
+        ...d,
+        ...raw,
+        review: { ...d.review, ...rawReview, days: Array.isArray(rawReview.days) ? rawReview.days : d.review.days },
+        settings: { ...d.settings, ...raw.settings }
+      };
     } catch { return base(); }
   }
 

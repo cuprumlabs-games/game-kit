@@ -10,6 +10,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
+| review | `game-kit/review` | `createReview({ save, ui, isPlaying })`: prośba o ocenę w Sklepie Play (Google Play In-App Review) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
@@ -41,6 +42,7 @@ import { createAds } from 'game-kit/ads';
 import { createStore } from 'game-kit/iap';
 import { createUI } from 'game-kit/ui';
 import { createUpdater } from 'game-kit/update';
+import { createReview } from 'game-kit/review';
 
 const save = createSave({ key: 'mojagra.v1', defaults: { best: 0, theme: 'neon', themes: ['neon'] } });
 const i18n = createI18n({ dicts: { pl, en } });
@@ -49,11 +51,14 @@ const ads = createAds({ config: ADS, save, t: i18n.t });
 const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save });
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES, renderThemePreview,
-  game: { name: 'MojaGra', version: '1.0.0', context: () => `level=${level}` }
+  game: { name: 'MojaGra', version: '1.0.0', appId: 'pl.cuprumlabs.mojagra', context: () => `level=${level}` }
 });
 const updater = createUpdater({ ui, i18n, save });
+const review = createReview({ save, ui, isPlaying: () => playing });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
+// po pozytywnym momencie (wygrany poziom, nowy rekord), poza rozgrywką i bez otwartego okna:
+await review.maybeAsk({ reason: 'level_win' });
 ```
 
 ## Zgłaszanie błędów (e-mail)
@@ -97,6 +102,49 @@ Od wersji `1.2.0` gracz może zaktualizować grę jednym dotknięciem bez szukan
   2. Wgraj do tej samej ścieżki testu zamkniętego nowy podpisany AAB z wyższym `versionCode` i poczekaj, aż aktualizacja będzie dostępna dla testerów.
   3. Uruchom wcześniej zainstalowaną wersję gry — po pojawieniu się ekranu startowego powinno wyświetlić się okno „Dostępna nowa wersja”.
   4. Zweryfikuj **„Później”** (brak ponownego okna przez 24 h) oraz **„Aktualizuj”** → **„Uruchom ponownie”** (pobranie w tle i restart do nowej wersji).
+
+## Prośba o ocenę w Sklepie Play (`game-kit/review`)
+
+Od wersji `1.3.0` gra może prosić o ocenę w Sklepie Play systemowym oknem **Google Play In-App Review** po pozytywnych momentach (wygrany poziom, nowy rekord), bez męczenia gracza.
+
+- **Wybór wtyczki — `@capacitor-community/in-app-review`**: oficjalna wtyczka społeczności Capacitora (zastąpiła wycofane `capacitor-rate-app`), aktywnie rozwijana dla aktualnego Capacitora (v8), wywołująca natywne API `InAppReview.requestReview()` (Google Play In-App Review na Androidzie i StoreKit na iOS) bez własnego UI i bez dodatkowych uprawnień.
+- **Instalacja w grze**:
+  ```bash
+  npm i @capacitor-community/in-app-review
+  npx cap sync android
+  ```
+- **Wpięcie w `src/main.js`**:
+  ```js
+  import { createReview } from 'game-kit/review';
+
+  const ui = createUI({
+    save, i18n, ads, store, sound,
+    game: { name: 'MojaGra', version: '1.3.0', appId: 'pl.cuprumlabs.mojagra' }
+  });
+  const review = createReview({
+    save,
+    ui,
+    isPlaying: () => state === 'playing'
+    // opcjonalne progi (wartości domyślne):
+    // minDays: 3, minMoments: 5, cooldownDays: 30, maxPrompts: 3
+  });
+
+  // Po wygranym poziomie / nowym rekordzie (gdy nie trwa już rozgrywka i nie ma otwartego okna):
+  await review.maybeAsk({ reason: 'level_win' });
+  ```
+- **Kiedy wyświetla się prośba** (`review.maybeAsk({ reason })` wywołuje `requestReview()` tylko gdy spełnione są wszystkie warunki naraz):
+  - gra była uruchomiona w co najmniej **3 różnych dniach** (`minDays: 3`),
+  - gracz ukończył co najmniej **5 pozytywnych momentów** (`minMoments: 5`, licznik w `save.data.review.moments`),
+  - od ostatniej prośby minęło **≥ 30 dni** (`cooldownDays: 30`) i było ich łącznie **≤ 3** (`maxPrompts: 3`),
+  - nie trwa właśnie rozgrywka (`isPlaying`) ani nie jest otwarte inne okno `game-kit` (`ui.hasOpenOverlay()` / `.overlay`).
+- **Zasady Google Play**: moduł **nie wyświetla** własnego okna „Czy podoba Ci się gra?” (Google zabrania filtrowania ocen). Wywoływane jest wyłącznie systemowe okno Google Play; brak informacji zwrotnej, czy gracz ocenił lub czy okno się pojawiło, jest normalny.
+- **Web, brak wtyczki, offline, błąd API**: `maybeAsk()` nic nie robi, nie zużywa limitu próśb i nie rzuca błędów.
+- **Przycisk „Oceń grę” w Ustawieniach**: gdy podasz `game: { appId: '...' }` w `createUI`, na ekranie Ustawień pojawia się opcjonalny wiersz **„Oceń grę”**, który otwiera `market://details?id=<appId>` z fallbackiem na `https://play.google.com/store/apps/details?id=<appId>` (można go wyłączyć przez `rate: false`).
+- **Jak sprawdzić na telefonie**:
+  1. **In-App Review działa wyłącznie dla aplikacji zainstalowanych ze Sklepu Play** (test wewnętrzny, zamknięty, otwarty lub produkcja) — nie zadziała w debugowym APK z GitHub Actions ani wgranym przez `adb install`.
+  2. Wgraj podpisany AAB na ścieżkę **testu wewnętrznego** w Google Play Console i zainstaluj grę na telefonie z linku testowego (kontem testera, które nie wystawiło jeszcze oceny ani nie wyczerpało limitu Google).
+  3. Osiągnij progi (w buildzie testowym można tymczasowo ustawić `minDays: 1, minMoments: 1`) i wywołaj pozytywny moment poza rozgrywką i bez otwartego okna. **Uwaga:** nawet w teście wewnętrznym okno systemowe może się nie pokazać (Google Play stosuje limity kwotowe i buforowanie) — to normalne zachowanie API.
+  4. W Ustawieniach sprawdź przycisk **„Oceń grę”** — powinien otworzyć kartę gry w aplikacji Sklep Play (`market://`) lub w przeglądarce (`https://`).
 
 ### Prywatne repo a GitHub Actions
 

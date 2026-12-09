@@ -9,6 +9,7 @@ import { createAds } from '../../../src/ads.js';
 import { createStore } from '../../../src/iap.js';
 import { createUI, h } from '../../../src/ui.js';
 import { createUpdater } from '../../../src/update.js';
+import { createReview } from '../../../src/review.js';
 import { Sound, makeHaptics } from '../../../src/audio.js';
 import { FX } from '../../../src/fx.js';
 import { makeBlockSprite } from '../../../src/gfx.js';
@@ -39,11 +40,12 @@ const store = createStore({ products: PRODUCTS, save });
 const theme = () => THEMES.find((x) => x.id === save.data.theme) || THEMES[0];
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES,
-  game: { name: 'Demo', version: '1.1.0', context: () => `score=${score}` },
+  game: { name: 'Demo', version: '1.3.0', appId: 'pl.cuprumlabs.demo', context: () => `score=${score}` },
   renderThemePreview: (th) => h('div', { class: 'theme-prev', style: `background:${th.bg}` }, h('div', { style: `width:40px;height:40px;border-radius:10px;background:${th.color}` }))
 });
 ui.initLayer(document.getElementById('layer'));
 const updater = createUpdater({ ui, i18n, save });
+const review = createReview({ save, ui, isPlaying: () => false });
 const hud = ui.createHud(document.getElementById('ui'), { onPause: () => {}, onCoins: () => ui.showShop({ onClose: () => {}, refresh: () => hud.refresh() }) });
 
 // --- tiny game
@@ -71,4 +73,4 @@ ui.showHome({ title: 'demo', colors: ['#ff4f6d', '#ffd23f', '#22c7ee', '#3ddc84'
   onPlay: () => {}, onContinue: () => {}, onShop: () => ui.showShop({ onClose: () => {}, onTheme: () => resize(), refresh: () => hud.refresh() }),
   onSettings: () => ui.showSettings({ onClose: () => {} }) });
 updater.check();
-if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater };
+if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater, review };

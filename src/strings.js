@@ -46,6 +46,7 @@ export const KIT_STRINGS = {
     "settings.lang": "Język",
     "settings.privacy": "Prywatność i reklamy",
     "settings.bugReport": "Zgłoś błąd",
+    "settings.rate": "Oceń grę",
     "settings.howTo": "Jak grać",
     "bug.title": "Zgłoś błąd",
     "bug.deviceLabel": "Urządzenie / system (opcjonalnie)",
@@ -81,7 +82,11 @@ export const KIT_STRINGS = {
     "update.downloading": "Pobieranie aktualizacji w tle…",
     "update.downloadingProgress": "Pobieranie aktualizacji… {p}%",
     "update.ready": "Aktualizacja jest gotowa. Uruchom ponownie grę, aby ją zainstalować.",
-    "update.restart": "Uruchom ponownie"
+    "update.restart": "Uruchom ponownie",
+    "review.title": "Oceń grę",
+    "review.openStore": "Otwórz w Sklepie Play",
+    "review.unavailable": "Sklep Play jest teraz niedostępny",
+    "review.thanks": "Dziękujemy za opinię!"
   },
   "en": {
     "home.play": "Play",
@@ -128,6 +133,7 @@ export const KIT_STRINGS = {
     "settings.lang": "Language",
     "settings.privacy": "Privacy & ads",
     "settings.bugReport": "Report a bug",
+    "settings.rate": "Rate the game",
     "settings.howTo": "How to play",
     "bug.title": "Report a bug",
     "bug.deviceLabel": "Device / OS (optional)",
@@ -163,6 +169,10 @@ export const KIT_STRINGS = {
     "update.downloading": "Downloading update in the background…",
     "update.downloadingProgress": "Downloading update… {p}%",
     "update.ready": "Update is ready. Restart the game to finish installing.",
-    "update.restart": "Restart"
+    "update.restart": "Restart",
+    "review.title": "Rate the game",
+    "review.openStore": "Open in Play Store",
+    "review.unavailable": "Play Store is unavailable right now",
+    "review.thanks": "Thanks for your feedback!"
   }
 };

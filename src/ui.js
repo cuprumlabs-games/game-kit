@@ -187,6 +187,17 @@ export function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+/** Builds Play Store market:// and https:// fallback URLs for an Android package ID. */
+export function buildPlayStoreUrls(appId) {
+  const id = String(appId || '').trim();
+  if (!id) return null;
+  const encoded = encodeURIComponent(id);
+  return {
+    market: `market://details?id=${encoded}`,
+    https: `https://play.google.com/store/apps/details?id=${encoded}`
+  };
+}
+
 export function createUI({
   save,
   i18n,
@@ -199,6 +210,7 @@ export function createUI({
   supportEmail = DEFAULT_SUPPORT_EMAIL,
   game = {},
   bugReport = true,
+  rate = true,
   autoCheck = true,
   updater = null,
   openUrl
@@ -209,6 +221,7 @@ export function createUI({
   let layer;
   let autoChecked = false;
   let boundUpdater = updater;
+  let openOverlays = 0;
 
   function scheduleAutoCheck() {
     if (!autoCheck || autoChecked) return;
@@ -221,12 +234,17 @@ export function createUI({
   }
 
   function overlay(content, { cls = '', dismiss = null } = {}) {
+    let closed = false;
+    openOverlays++;
     const card = h('div', { class: `card ${cls}` }, content);
     const el = h('div', { class: 'overlay' }, card);
     if (dismiss) el.addEventListener('pointerdown', (e) => { if (e.target === el) { close(); dismiss(); } });
     layer.append(el);
     requestAnimationFrame(() => el.classList.add('in'));
     function close() {
+      if (closed) return;
+      closed = true;
+      openOverlays = Math.max(0, openOverlays - 1);
       el.classList.remove('in');
       el.classList.add('out');
       setTimeout(() => el.remove(), 260);
@@ -467,7 +485,65 @@ export function createUI({
     return close;
   }
 
-  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport } = {}) {
+  async function openPlayStore(appId) {
+    const urls = buildPlayStoreUrls(appId);
+    if (!urls) return false;
+
+    if (openUrl) {
+      try {
+        const res = await openUrl(urls.market);
+        if (res !== false && res?.completed !== false) return true;
+      } catch { /* fall back to https */ }
+      try {
+        const res = await openUrl(urls.https);
+        return res !== false && res?.completed !== false;
+      } catch {
+        return false;
+      }
+    }
+
+    const cap = globalThis.Capacitor;
+    const platform = cap?.getPlatform?.();
+    const appLauncher = cap?.Plugins?.AppLauncher;
+    const appPlugin = cap?.Plugins?.App;
+    const opener = appLauncher?.openUrl || appPlugin?.openUrl;
+
+    if (platform === 'android' || (!platform && opener)) {
+      if (opener) {
+        let canOpenMarket = true;
+        if (typeof appLauncher?.canOpenUrl === 'function') {
+          try {
+            const can = await appLauncher.canOpenUrl({ url: urls.market });
+            if (can?.value === false) canOpenMarket = false;
+          } catch { /* try market:// anyway */ }
+        }
+        if (canOpenMarket) {
+          try {
+            const res = await opener({ url: urls.market });
+            if (res?.completed !== false) return true;
+          } catch { /* fall back to https */ }
+        }
+        try {
+          const res = await opener({ url: urls.https });
+          if (res?.completed !== false) return true;
+        } catch { /* fall back to browser location */ }
+      } else {
+        if (globalThis.window?.location) { globalThis.window.location.href = urls.market; return true; }
+        if (globalThis.location) { globalThis.location.href = urls.market; return true; }
+      }
+    }
+
+    try {
+      const opened = globalThis.window?.open?.(urls.https, '_blank', 'noopener');
+      if (opened) return true;
+    } catch { /* fall back to location.href */ }
+    if (globalThis.window?.location) { globalThis.window.location.href = urls.https; return true; }
+    if (globalThis.location) { globalThis.location.href = urls.https; return true; }
+    return false;
+  }
+
+  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, rate: showRateOpt = rate, appId = game?.appId } = {}) {
+    const showRate = Boolean(showRateOpt && String(appId || '').trim());
     const row = (label, key) => {
       const btn = h('button', { class: `switch ${d().settings[key] ? 'on' : ''}`, 'aria-label': label }, h('i'));
       btn.onclick = () => {
@@ -488,6 +564,7 @@ export function createUI({
       h('div', { class: 'set-row' }, h('span', {}, t('settings.lang')), lang),
       ...extraRows,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
+      showRate ? h('button', { class: 'btn soft', onclick: async () => { if (!(await openPlayStore(appId))) toast(t('review.unavailable')); } }, t('settings.rate')) : null,
       showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
       !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
       h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
@@ -497,6 +574,7 @@ export function createUI({
 
   const api = {
     h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport,
+    hasOpenOverlay: () => openOverlays > 0,
     initLayer(root) { layer = root; }
   };
   Object.defineProperty(api, Symbol.for('game-kit.updater'), {
