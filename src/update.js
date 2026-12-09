@@ -69,6 +69,11 @@ export function createUpdater({ ui, i18n, save, autoCheck = true, plugin, now = 
   let hasChecked = false;
   let activeClose = null;
   let listenerHandle = null;
+  let pendingOverlay = null;
+
+  function canShowOnHome() {
+    return typeof ui?.isHomeVisible === 'function' ? ui.isHomeVisible() : true;
+  }
 
   async function removeListener() {
     const pending = listenerHandle;
@@ -88,6 +93,11 @@ export function createUpdater({ ui, i18n, save, autoCheck = true, plugin, now = 
 
   function openOverlay(activePlugin, info, versionKey, initialStage) {
     if (!ui?.overlay) return false;
+    if (!canShowOnHome()) {
+      pendingOverlay = { activePlugin, info, versionKey, initialStage };
+      return false;
+    }
+    pendingOverlay = null;
 
     let stage = initialStage;
     const versionLabel = info?.availableVersionName || info?.availableVersion || '';
@@ -208,9 +218,19 @@ export function createUpdater({ ui, i18n, save, autoCheck = true, plugin, now = 
     return true;
   }
 
+  function onShowHome() {
+    if (!pendingOverlay || activeClose || checking) return false;
+    if (!canShowOnHome()) return false;
+    const next = pendingOverlay;
+    pendingOverlay = null;
+    if (isDismissed(save, next.versionKey, now())) return false;
+    return openOverlay(next.activePlugin, next.info, next.versionKey, next.initialStage);
+  }
+
   async function check() {
     hasChecked = true;
     if (checking || activeClose) return false;
+    pendingOverlay = null;
 
     const activePlugin = resolvePlugin(plugin);
     if (!activePlugin || typeof activePlugin.getAppUpdateInfo !== 'function') return false;
@@ -239,6 +259,7 @@ export function createUpdater({ ui, i18n, save, autoCheck = true, plugin, now = 
   const updater = {
     autoCheck,
     _hasChecked: () => hasChecked,
+    _onShowHome: onShowHome,
     check
   };
 

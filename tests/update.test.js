@@ -146,6 +146,17 @@ function makeDeps(lang = 'pl', uiOpts = {}) {
   return { save, i18n, ui };
 }
 
+const HOME_ARGS = {
+  title: 'game',
+  colors: ['#fff'],
+  best: 0,
+  hasSaved: false,
+  onPlay: () => {},
+  onContinue: () => {},
+  onShop: () => {},
+  onSettings: () => {}
+};
+
 function makeMockPlugin(infoResult) {
   const listeners = new Map();
   const calls = { getInfo: 0, startFlexible: 0, completeFlexible: 0, removed: 0 };
@@ -243,6 +254,7 @@ test('update available: shows overlay, starts flexible update, and finishes with
   await withDom(async ({ layer, findAll }) => {
     const { save, i18n, ui } = makeDeps('pl', { autoCheck: false });
     ui.initLayer(layer);
+    ui.showHome(HOME_ARGS);
 
     const plugin = makeMockPlugin({
       updateAvailability: UPDATE_AVAILABILITY.UPDATE_AVAILABLE,
@@ -294,6 +306,7 @@ test('Later button silences the same version for 24h, resets after 24h or for ne
   await withDom(async ({ layer, findAll }) => {
     const { save, i18n, ui } = makeDeps('en', { autoCheck: false });
     ui.initLayer(layer);
+    ui.showHome(HOME_ARGS);
 
     let clock = 1_000_000;
     let versionCode = 12;
@@ -310,13 +323,13 @@ test('Later button silences the same version for 24h, resets after 24h or for ne
     const card = findAll(layer, (el) => el.className.includes('card update'))[0];
     const laterBtn = findAll(card, (el) => el.tagName === 'BUTTON' && el.textContent === 'Later')[0];
     laterBtn.click();
-    assert.equal(layer.children.length, 0);
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 0);
     assert.deepEqual(save.data.updateDismissed, { version: '12', at: 1_000_000 });
 
     // Within 24h for same version -> silenced
     clock += UPDATE_DISMISS_MS - 1000;
     assert.equal(await updater.check(), false);
-    assert.equal(layer.children.length, 0);
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 0);
 
     // Newer version within 24h -> shown!
     versionCode = 13;
@@ -335,6 +348,7 @@ test('hiding overlay during background download re-opens restart prompt when dow
   await withDom(async ({ layer, findAll }) => {
     const { save, i18n, ui } = makeDeps('pl', { autoCheck: false });
     ui.initLayer(layer);
+    ui.showHome(HOME_ARGS);
 
     const plugin = makeMockPlugin({
       updateAvailability: UPDATE_AVAILABILITY.UPDATE_AVAILABLE,
@@ -352,7 +366,7 @@ test('hiding overlay during background download re-opens restart prompt when dow
 
     // Player hides card while downloading
     findAll(card, (el) => el.tagName === 'BUTTON' && el.textContent === 'Później')[0].click();
-    assert.equal(layer.children.length, 0);
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 0);
     assert.equal(save.data.updateDismissed, null);
 
     // Download completes in background -> restart overlay opens
@@ -501,6 +515,7 @@ test('restart persists save immediately before completeFlexibleUpdate', async ()
     globalThis.Capacitor = { getPlatform: () => 'android', Plugins: { AppUpdate: plugin } };
 
     const updater = createUpdater({ ui, i18n, save: mockSave, autoCheck: false });
+    ui.showHome(HOME_ARGS);
     assert.equal(await updater.check(), true);
 
     const card = findAll(layer, (el) => el.className.includes('card update'))[0];
@@ -514,5 +529,47 @@ test('restart persists save immediately before completeFlexibleUpdate', async ()
       ['completeFlexibleUpdate']
     ]);
     assert.equal(plugin.calls.completeFlexible, 1);
+  });
+});
+
+test('Play response arriving after home screen closed does not show overlay until next showHome', async () => {
+  await withDom(async ({ layer, findAll }) => {
+    let resolveInfo;
+    const plugin = makeMockPlugin(() => new Promise((resolve) => { resolveInfo = resolve; }));
+    globalThis.Capacitor = { getPlatform: () => 'android', Plugins: { AppUpdate: plugin } };
+
+    const { save, i18n, ui } = makeDeps('pl');
+    ui.initLayer(layer);
+    const updater = createUpdater({ ui, i18n, save });
+
+    let played = false;
+    const closeHome = ui.showHome({ ...HOME_ARGS, onPlay: () => { played = true; } });
+    assert.equal(ui.isHomeVisible(), true);
+
+    // Wait for autoCheck microtask to start getAppUpdateInfo()
+    await new Promise((r) => setImmediate(r));
+    assert.equal(plugin.calls.getInfo, 1);
+
+    // Player enters gameplay before Play Store responds
+    closeHome();
+    assert.equal(ui.isHomeVisible(), false);
+    assert.equal(played, false);
+
+    resolveInfo({
+      updateAvailability: UPDATE_AVAILABILITY.UPDATE_AVAILABLE,
+      flexibleUpdateAllowed: true,
+      availableVersionCode: 105,
+      availableVersionName: '1.3.0'
+    });
+    await new Promise((r) => setImmediate(r));
+
+    // Must NOT show update overlay during gameplay
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 0);
+
+    // Returning to home screen displays the deferred update overlay without re-querying Play
+    ui.showHome(HOME_ARGS);
+    assert.equal(ui.isHomeVisible(), true);
+    assert.equal(findAll(layer, (el) => el.className.includes('card update')).length, 1);
+    assert.equal(plugin.calls.getInfo, 1);
   });
 });

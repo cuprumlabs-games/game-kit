@@ -79,10 +79,20 @@ function makeDomEnv() {
     return out;
   };
 
-  const doc = {
+    const doc = {
     title: 'TestGame',
     documentElement: { lang: 'pl' },
     body: new FakeEl('body'),
+    hidden: false,
+    visibilityState: 'visible',
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+    removeEventListener(type, fn) {
+      this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn);
+    },
+    emit(type) {
+      for (const fn of [...(this.listeners[type] || [])]) fn();
+    },
     createElement: (tag) => new FakeEl(tag),
     createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
     querySelectorAll: () => [],
@@ -102,7 +112,18 @@ function withGlobals(fn) {
   const prevSetTimeout = globalThis.setTimeout;
 
   globalThis.document = env.doc;
-  globalThis.window = { location: { href: '' }, open: () => null };
+  globalThis.window = {
+    location: { href: '' },
+    open: () => null,
+    listeners: {},
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+    removeEventListener(type, fn) {
+      this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn);
+    },
+    emit(type) {
+      for (const fn of [...(this.listeners[type] || [])]) fn();
+    }
+  };
   globalThis.requestAnimationFrame = (cb) => cb();
   globalThis.setTimeout = (cb, ms) => {
     if (ms === 260) { cb(); return 0; }
@@ -167,7 +188,12 @@ test('review requires at least 3 distinct days and 5 positive moments, with no c
       Plugins: { InAppReview: plugin }
     };
 
-    const review = createReview({ save, now: () => clock });
+    // Without explicit plugin option, review stays silent even if Capacitor.Plugins.InAppReview exists
+    const reviewNoOpt = createReview({ save: createSave({ key: 'rev-noopt', storage: mem() }), now: () => clock, minDays: 1, minMoments: 1 });
+    assert.equal(await reviewNoOpt.maybeAsk({ reason: 'level_win' }), false);
+    assert.equal(plugin.calls.requestReview, 0);
+
+    const review = createReview({ save, plugin, now: () => clock });
 
     // Day 1: 6 positive moments -> still only 1 distinct day -> blocked
     for (let i = 0; i < 6; i++) {
@@ -321,20 +347,20 @@ test('web, missing plugin, offline, and plugin errors do nothing without throwin
     const save = createSave({ key: 'rev-noop', storage: mem() });
     let clock = Date.UTC(2026, 5, 1, 10, 0, 0);
 
-    // 1. Missing Capacitor / missing plugin
+    // 1. Missing plugin option
     delete globalThis.Capacitor;
     const reviewNoPlugin = createReview({ save, now: () => clock, minDays: 1, minMoments: 1 });
     assert.equal(await reviewNoPlugin.maybeAsk({ reason: 'level_win' }), false);
     assert.equal(save.data.review.asks, 0);
 
-    // 2. Web platform with plugin registered -> still no-op
+    // 2. Web platform with plugin passed -> still no-op
     const webPlugin = makeMockPlugin();
     globalThis.Capacitor = {
       getPlatform: () => 'web',
-      isNativePlatform: () => false,
-      Plugins: { InAppReview: webPlugin }
+      isNativePlatform: () => false
     };
-    assert.equal(await reviewNoPlugin.maybeAsk({ reason: 'level_win' }), false);
+    const reviewWeb = createReview({ save, plugin: webPlugin, now: () => clock, minDays: 1, minMoments: 1 });
+    assert.equal(await reviewWeb.maybeAsk({ reason: 'level_win' }), false);
     assert.equal(webPlugin.calls.requestReview, 0);
     assert.equal(save.data.review.asks, 0);
 
@@ -342,14 +368,14 @@ test('web, missing plugin, offline, and plugin errors do nothing without throwin
     const androidPlugin = makeMockPlugin();
     globalThis.Capacitor = {
       getPlatform: () => 'android',
-      isNativePlatform: () => true,
-      Plugins: { InAppReview: androidPlugin }
+      isNativePlatform: () => true
     };
+    const reviewAndroid = createReview({ save, plugin: androidPlugin, now: () => clock, minDays: 1, minMoments: 1 });
     Object.defineProperty(globalThis, 'navigator', {
       value: { onLine: false },
       configurable: true
     });
-    assert.equal(await reviewNoPlugin.maybeAsk({ reason: 'level_win' }), false);
+    assert.equal(await reviewAndroid.maybeAsk({ reason: 'level_win' }), false);
     assert.equal(androidPlugin.calls.requestReview, 0);
     assert.equal(save.data.review.asks, 0);
 
@@ -359,8 +385,8 @@ test('web, missing plugin, offline, and plugin errors do nothing without throwin
       configurable: true
     });
     const errPlugin = makeMockPlugin(() => { throw new Error('Play Store unavailable'); });
-    globalThis.Capacitor.Plugins.InAppReview = errPlugin;
-    assert.equal(await reviewNoPlugin.maybeAsk({ reason: 'level_win' }), false);
+    const reviewErr = createReview({ save, plugin: errPlugin, now: () => clock, minDays: 1, minMoments: 1 });
+    assert.equal(await reviewErr.maybeAsk({ reason: 'level_win' }), false);
     assert.equal(errPlugin.calls.requestReview, 1);
     assert.equal(save.data.review.asks, 0);
     assert.equal(save.data.review.lastAsk, 0);
@@ -466,5 +492,40 @@ test('showSettings renders optional Rate row from game.appId and opens market://
     rateBtn.click();
     await new Promise((r) => setImmediate(r));
     assert.deepEqual(webOpened, ['https://play.google.com/store/apps/details?id=pl.cuprumlabs.snapblok']);
+
+    // Android without AppLauncher/App: tries market:// and succeeds if app leaves foreground
+    const doc = globalThis.document;
+    globalThis.Capacitor = { getPlatform: () => 'android' };
+    globalThis.window.location = { href: '' };
+    globalThis.window.open = () => null;
+    rateBtn.click();
+    assert.equal(globalThis.window.location.href, 'market://details?id=pl.cuprumlabs.snapblok');
+    doc.hidden = true;
+    doc.visibilityState = 'hidden';
+    doc.emit('visibilitychange');
+    await new Promise((r) => setImmediate(r));
+    assert.equal(globalThis.window.location.href, 'market://details?id=pl.cuprumlabs.snapblok');
+    assert.equal(findAll(doc.body, (el) => el.className.includes('toast')).length, 0);
+
+    // Android without AppLauncher/App: if market:// does not leave page, falls back to https://
+    doc.hidden = false;
+    doc.visibilityState = 'visible';
+    globalThis.window.location = { href: '' };
+    const fallbackWebOpened = [];
+    globalThis.window.open = (url) => { fallbackWebOpened.push(url); return {}; };
+    rateBtn.click();
+    assert.equal(globalThis.window.location.href, 'market://details?id=pl.cuprumlabs.snapblok');
+    await new Promise((r) => setTimeout(r, 550));
+    assert.deepEqual(fallbackWebOpened, ['https://play.google.com/store/apps/details?id=pl.cuprumlabs.snapblok']);
+
+    // Nothing could be opened -> reports failure with toast instead of false success
+    delete globalThis.Capacitor;
+    globalThis.window.open = () => null;
+    globalThis.window.location = undefined;
+    rateBtn.click();
+    await new Promise((r) => setImmediate(r));
+    const toasts = findAll(doc.body, (el) => el.className.includes('toast'));
+    assert.equal(toasts.length, 1);
+    assert.equal(toasts[0].textContent, 'Sklep Play jest teraz niedostępny');
   });
 });

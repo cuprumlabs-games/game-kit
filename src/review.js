@@ -1,8 +1,9 @@
 /**
  * Google Play In-App Review via @capacitor-community/in-app-review.
  *
- *   const review = createReview({ save, ui, isPlaying: () => playing });
- *   await review.maybeAsk({ reason: 'level_win' });
+ *   import { InAppReview } from '@capacitor-community/in-app-review';
+ *   const review = createReview({ save, plugin: InAppReview, ui, isPlaying: () => playing });
+ *   review.maybeAsk({ reason: 'level_win' });
  *
  * Never displays a custom "Do you like the game?" pre-gate (forbidden by Google Play).
  * On web, without plugin, offline, or on API error, silently does nothing.
@@ -18,12 +19,13 @@ export const DEFAULT_REVIEW_OPTIONS = {
 };
 
 function resolvePlugin(explicitPlugin) {
+  if (!explicitPlugin || typeof explicitPlugin.requestReview !== 'function') return null;
   const cap = globalThis.Capacitor;
   const platform = cap?.getPlatform?.();
   if (platform === 'web') return null;
   if (platform && platform !== 'android' && platform !== 'ios') return null;
   if (cap?.isNativePlatform && !cap.isNativePlatform()) return null;
-  return explicitPlugin || cap?.Plugins?.InAppReview || null;
+  return explicitPlugin;
 }
 
 function dayKey(ts) {

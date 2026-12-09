@@ -10,6 +10,7 @@ import {
   buildBugReportMailto,
   createUI
 } from '../src/ui.js';
+import { resolveAppVersion } from '../tools/build.js';
 
 const mem = () => {
   const m = new Map();
@@ -343,5 +344,93 @@ test('showSettings places bugReport above privacy, opens mailto without save dat
     globalThis.requestAnimationFrame = prevRaf;
     if (prevNav === undefined) delete globalThis.navigator;
     else Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+  }
+});
+
+test('resolveAppVersion and createUI use __APP_VERSION__ and Android App.getInfo().version', async () => {
+  assert.equal(
+    resolveAppVersion({ env: { VERSION_NAME: 'v1.4.2' }, readFile: () => '{"version":"0.1.0"}' }),
+    'v1.4.2'
+  );
+  assert.equal(
+    resolveAppVersion({ env: {}, readFile: () => '{"version":"0.1.0"}' }),
+    '0.1.0'
+  );
+  assert.equal(
+    resolveAppVersion({ env: {}, readFile: () => { throw new Error('ENOENT'); } }),
+    ''
+  );
+
+  const { doc, findAll, layer } = makeDomEnv();
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCap = globalThis.Capacitor;
+  const prevAppVer = globalThis.__APP_VERSION__;
+
+  globalThis.document = doc;
+  globalThis.window = { innerWidth: 360, innerHeight: 640, location: { href: '' } };
+  globalThis.requestAnimationFrame = (fn) => fn();
+
+  try {
+    const save = createSave({ key: 'ver-test', storage: mem() });
+    const i18n = createI18n({ dicts: { pl: { 'howto.text': 'Opis' }, en: { 'howto.text': 'Help' } } });
+    i18n.setLang('pl');
+
+    // 1. Default version from __APP_VERSION__ when game.version is omitted
+    globalThis.__APP_VERSION__ = '1.0.42';
+    delete globalThis.Capacitor;
+    const uiBuild = createUI({
+      save,
+      i18n,
+      ads: { isMock: true },
+      store: { products: [] },
+      game: { name: 'Snapblok' },
+      autoCheck: false
+    });
+    uiBuild.initLayer(layer);
+    uiBuild.showBugReport();
+    const card1 = findAll(layer, (el) => el.className.includes('card bug'))[0];
+    findAll(card1, (el) => el.tagName === 'BUTTON' && el.textContent === 'Utwórz e-mail')[0].click();
+    const mail1 = decodeURIComponent(globalThis.window.location.href);
+    assert.ok(mail1.includes('[Snapblok 1.0.42] Zgłoszenie błędu'));
+    assert.ok(mail1.includes('Wersja: 1.0.42'));
+
+    // 2. Android @capacitor/app App.getInfo().version overrides default version
+    globalThis.__APP_VERSION__ = '0.1.0';
+    globalThis.Capacitor = {
+      getPlatform: () => 'android',
+      isNativePlatform: () => true,
+      Plugins: {
+        App: {
+          getInfo: async () => ({ version: '1.3.9', build: '39' })
+        }
+      }
+    };
+    const layer2 = makeDomEnv().layer;
+    const uiAndroid = createUI({
+      save,
+      i18n,
+      ads: { isMock: true },
+      store: { products: [] },
+      game: { name: 'Snapblok' },
+      autoCheck: false
+    });
+    await Promise.resolve();
+    uiAndroid.initLayer(layer2);
+    uiAndroid.showBugReport();
+    const card2 = findAll(layer2, (el) => el.className.includes('card bug'))[0];
+    findAll(card2, (el) => el.tagName === 'BUTTON' && el.textContent === 'Utwórz e-mail')[0].click();
+    const mail2 = decodeURIComponent(globalThis.window.location.href);
+    assert.ok(mail2.includes('[Snapblok 1.3.9] Zgłoszenie błędu'));
+    assert.ok(mail2.includes('Wersja: 1.3.9'));
+  } finally {
+    if (prevAppVer === undefined) delete globalThis.__APP_VERSION__;
+    else globalThis.__APP_VERSION__ = prevAppVer;
+    if (prevCap === undefined) delete globalThis.Capacitor;
+    else globalThis.Capacitor = prevCap;
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.requestAnimationFrame = prevRaf;
   }
 });

@@ -198,6 +198,61 @@ export function buildPlayStoreUrls(appId) {
   };
 }
 
+const MARKET_FALLBACK_MS = 500;
+
+function tryLocation(url) {
+  const loc = globalThis.window?.location || globalThis.location;
+  if (!loc) return false;
+  try {
+    loc.href = url;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function openHttpsUrl(url) {
+  try {
+    const opened = globalThis.window?.open?.(url, '_blank', 'noopener');
+    if (opened) return true;
+  } catch { /* fall back to location.href */ }
+  return tryLocation(url);
+}
+
+function tryMarketWithFallback(marketUrl, httpsUrl, delayMs = MARKET_FALLBACK_MS) {
+  if (!tryLocation(marketUrl)) return openHttpsUrl(httpsUrl);
+  const doc = globalThis.document;
+  const win = globalThis.window;
+  if (doc?.hidden === true || doc?.visibilityState === 'hidden') return true;
+  return new Promise((resolve) => {
+    let settled = false;
+    const cleanup = () => {
+      doc?.removeEventListener?.('visibilitychange', onVisibility);
+      win?.removeEventListener?.('pagehide', onLeave);
+      win?.removeEventListener?.('blur', onLeave);
+    };
+    const onLeave = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cleanup();
+      resolve(true);
+    };
+    const onVisibility = () => {
+      if (doc?.hidden === true || doc?.visibilityState === 'hidden') onLeave();
+    };
+    doc?.addEventListener?.('visibilitychange', onVisibility);
+    win?.addEventListener?.('pagehide', onLeave);
+    win?.addEventListener?.('blur', onLeave);
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(openHttpsUrl(httpsUrl));
+    }, delayMs);
+  });
+}
+
 export function createUI({
   save,
   i18n,
@@ -218,10 +273,26 @@ export function createUI({
   const { t } = i18n;
   const fmt = (n) => i18n.fmt(n);
   const d = () => save.data;
+  const buildVersion = typeof __APP_VERSION__ !== 'undefined' ? String(__APP_VERSION__ || '').trim() : '';
+  let resolvedGameVersion = String(game?.version || buildVersion).trim();
+  const initCap = globalThis.Capacitor;
+  if (
+    initCap?.getPlatform?.() === 'android'
+    && (!initCap.isNativePlatform || initCap.isNativePlatform())
+    && typeof initCap?.Plugins?.App?.getInfo === 'function'
+  ) {
+    Promise.resolve(initCap.Plugins.App.getInfo())
+      .then((info) => {
+        const nativeVersion = String(info?.version || '').trim();
+        if (nativeVersion) resolvedGameVersion = nativeVersion;
+      })
+      .catch(() => {});
+  }
   let layer;
   let autoChecked = false;
   let boundUpdater = updater;
   let openOverlays = 0;
+  let homeOpen = 0;
 
   function scheduleAutoCheck() {
     if (!autoCheck || autoChecked) return;
@@ -303,20 +374,30 @@ export function createUI({
   }
 
   function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings }) {
-    const close = overlay([
+    homeOpen++;
+    let homeClosed = false;
+    let close = () => {};
+    const closeHome = () => {
+      if (homeClosed) return;
+      homeClosed = true;
+      homeOpen = Math.max(0, homeOpen - 1);
+      close();
+    };
+    close = overlay([
       logo(title, colors),
       h('p', { class: 'tagline' }, t('app.tagline')),
       best != null ? h('div', { class: 'home-best' }, h('span', { class: 'crown' }, '♛'), ` ${t('home.best')}: ${fmt(best)}`) : null,
       hasSaved
-        ? h('button', { class: 'btn primary big', onclick: () => { close(); onContinue(); } }, `▶ ${t('home.continue')}`)
-        : h('button', { class: 'btn primary big', onclick: () => { close(); onPlay(); } }, `▶ ${t('home.play')}`),
-      hasSaved ? h('button', { class: 'btn ghost', onclick: () => { close(); onPlay(); } }, t('home.newGame')) : null,
+        ? h('button', { class: 'btn primary big', onclick: () => { closeHome(); onContinue(); } }, `▶ ${t('home.continue')}`)
+        : h('button', { class: 'btn primary big', onclick: () => { closeHome(); onPlay(); } }, `▶ ${t('home.play')}`),
+      hasSaved ? h('button', { class: 'btn ghost', onclick: () => { closeHome(); onPlay(); } }, t('home.newGame')) : null,
       h('div', { class: 'row' },
-        h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`),
-        h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`))
+        h('button', { class: 'btn soft', onclick: () => { closeHome(); onShop(); } }, `🛍 ${t('shop.title')}`),
+        h('button', { class: 'btn soft', onclick: () => { closeHome(); onSettings(); } }, `⚙ ${t('settings.title')}`))
     ], { cls: 'home' });
     scheduleAutoCheck();
-    return close;
+    boundUpdater?._onShowHome?.();
+    return closeHome;
   }
 
   function showPause({ onResume, onRestart, onHome }) {
@@ -453,7 +534,7 @@ export function createUI({
   }
 
   /** Bug report dialog that opens a pre-filled mailto: draft in the user's email client. */
-  function showBugReport({ gameName = game?.name, version = game?.version, context = game?.context, onClose } = {}) {
+  function showBugReport({ gameName = game?.name, version, context = game?.context, onClose } = {}) {
     const deviceInput = h('input', { type: 'text', placeholder: t('bug.devicePlaceholder'), maxlength: 120, autocomplete: 'off' });
     const descInput = h('textarea', { rows: 3, placeholder: t('bug.descPlaceholder') });
     const close = overlay([
@@ -470,7 +551,7 @@ export function createUI({
             const url = buildBugReportMailto({
               supportEmail,
               gameName: gameName || globalThis.document?.title || '',
-              version,
+              version: version ?? resolvedGameVersion,
               context,
               description: descInput.value,
               device: deviceInput.value,
@@ -520,26 +601,19 @@ export function createUI({
         if (canOpenMarket) {
           try {
             const res = await opener({ url: urls.market });
-            if (res?.completed !== false) return true;
+            if (res !== false && res?.completed !== false) return true;
           } catch { /* fall back to https */ }
         }
         try {
           const res = await opener({ url: urls.https });
-          if (res?.completed !== false) return true;
+          if (res !== false && res?.completed !== false) return true;
         } catch { /* fall back to browser location */ }
       } else {
-        if (globalThis.window?.location) { globalThis.window.location.href = urls.market; return true; }
-        if (globalThis.location) { globalThis.location.href = urls.market; return true; }
+        return tryMarketWithFallback(urls.market, urls.https);
       }
     }
 
-    try {
-      const opened = globalThis.window?.open?.(urls.https, '_blank', 'noopener');
-      if (opened) return true;
-    } catch { /* fall back to location.href */ }
-    if (globalThis.window?.location) { globalThis.window.location.href = urls.https; return true; }
-    if (globalThis.location) { globalThis.location.href = urls.https; return true; }
-    return false;
+    return openHttpsUrl(urls.https);
   }
 
   function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, rate: showRateOpt = rate, appId = game?.appId } = {}) {
@@ -575,6 +649,7 @@ export function createUI({
   const api = {
     h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport,
     hasOpenOverlay: () => openOverlays > 0,
+    isHomeVisible: () => homeOpen > 0,
     initLayer(root) { layer = root; }
   };
   Object.defineProperty(api, Symbol.for('game-kit.updater'), {

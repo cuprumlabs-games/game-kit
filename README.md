@@ -10,7 +10,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
-| review | `game-kit/review` | `createReview({ save, ui, isPlaying })`: prośba o ocenę w Sklepie Play (Google Play In-App Review) |
+| review | `game-kit/review` | `createReview({ save, plugin, ui, isPlaying })`: prośba o ocenę w Sklepie Play (Google Play In-App Review) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
@@ -30,12 +30,13 @@ npm test
 ## Użycie w grze
 
 ```json
-"dependencies": { "game-kit": "github:cuprumlabs-games/game-kit#v1.1.0" },
+"dependencies": { "game-kit": "https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz" },
 "devDependencies": { "esbuild": "^0.28.0" }
 ```
 
 ```js
 import 'game-kit/styles.css';
+import { InAppReview } from '@capacitor-community/in-app-review';
 import { createSave } from 'game-kit/save';
 import { createI18n } from 'game-kit/i18n';
 import { createAds } from 'game-kit/ads';
@@ -51,14 +52,17 @@ const ads = createAds({ config: ADS, save, t: i18n.t });
 const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save });
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES, renderThemePreview,
-  game: { name: 'MojaGra', version: '1.0.0', appId: 'pl.cuprumlabs.mojagra', context: () => `level=${level}` }
+  game: { name: 'MojaGra', appId: 'pl.cuprumlabs.mojagra', context: () => `level=${level}` }
 });
 const updater = createUpdater({ ui, i18n, save });
-const review = createReview({ save, ui, isPlaying: () => playing });
+const review = createReview({ save, plugin: InAppReview, ui, isPlaying: () => playing });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 // po pozytywnym momencie (wygrany poziom, nowy rekord), poza rozgrywką i bez otwartego okna:
-await review.maybeAsk({ reason: 'level_win' });
+function onLevelWin() {
+  playing = false;
+  review.maybeAsk({ reason: 'win' });
+}
 ```
 
 ## Zgłaszanie błędów (e-mail)
@@ -66,7 +70,8 @@ await review.maybeAsk({ reason: 'level_win' });
 Od wersji `1.1.0` ekran ustawień (`ui.showSettings`) ma przycisk **„Zgłoś błąd”** (nad „Prywatność i reklamy”), który otwiera okno `ui.showBugReport`:
 
 - **`createUI({ ..., game, supportEmail, bugReport })`**:
-  - `game`: `{ name, version, context }` — `context` może być stringiem, obiektem prostym lub funkcją `() => ...` (np. numer poziomu).
+  - `game`: `{ name, version, appId, context }` — `context` może być stringiem, obiektem prostym lub funkcją `() => ...` (np. numer poziomu).
+  - **Wersja gry**: **nie importuj `package.json`** w kodzie gry (cały plik trafiłby do `dist/index.html`). `tools/build.js` definiuje stałą `__APP_VERSION__` (`process.env.VERSION_NAME` z CI, a jeśli brak — `version` z `package.json` gry), której `createUI` używa jako domyślnej `game.version`. Na Androidzie, gdy w grze dostępne jest `@capacitor/app` (np. `import '@capacitor/app'`), `createUI` dodatkowo nadpisuje ją wartością `App.getInfo().version`.
   - `supportEmail`: domyślnie `'games@cuprumlabs.pl'`.
   - `bugReport`: domyślnie `true`; ustaw `false` w `createUI` lub w `ui.showSettings({ onClose, bugReport: false })`, aby ukryć przycisk w ustawieniach.
 - **`ui.showBugReport({ gameName, version, context, onClose })`**: otwiera overlay bezpośrednio (można podać inne dane niż w `createUI`).
@@ -93,6 +98,7 @@ Od wersji `1.2.0` gracz może zaktualizować grę jednym dotknięciem bez szukan
   ```
   Opcję `autoCheck` (domyślnie `true`) można wyłączyć w `createUI({ ..., autoCheck: false })` lub `createUpdater({ ..., autoCheck: false })`. Gdy `autoCheck` jest włączone, pierwsze wywołanie `ui.showHome(...)` samo wyzwoli sprawdzenie aktualizacji (z deduplikacją, jeśli gra wywoła też `updater.check()`).
 - **Zachowanie**:
+  - Okno pojawia się **wyłącznie wtedy, gdy ekran startowy (`ui.showHome`) jest nadal otwarty** (`ui.isHomeVisible()`). Jeśli gracz zdążył już wejść do gry przed odpowiedzią Google Play, okno pokaże się dopiero przy kolejnym `showHome`.
   - **„Aktualizuj”** uruchamia pobieranie w tle w trybie *flexible*, pokazuje postęp, a po pobraniu zmienia przycisk na **„Uruchom ponownie”** (`completeFlexibleUpdate()`). Gracz może też ukryć okno przyciskiem **„Później”** w trakcie pobierania i wrócić do niego po zakończeniu pobierania.
   - **„Później”** wycisza okno dla tej konkretnej wersji (`availableVersionCode`) na **24 h** (zapis w `save.data.updateDismissed`). Nowsza wersja lub upływ 24 h ponownie pokaże okno.
   - **Web, brak wtyczki, brak internetu, błąd API**: `check()` nic nie robi, nie pokazuje okna i nie rzuca błędów.
@@ -113,16 +119,18 @@ Od wersji `1.3.0` gra może prosić o ocenę w Sklepie Play systemowym oknem **G
   npm i @capacitor-community/in-app-review
   npx cap sync android
   ```
-- **Wpięcie w `src/main.js`**:
+- **Wpięcie w `src/main.js`** (`tools/build.js` buduje w formacie `iife`, więc bez top-level `await`):
   ```js
+  import { InAppReview } from '@capacitor-community/in-app-review';
   import { createReview } from 'game-kit/review';
 
   const ui = createUI({
     save, i18n, ads, store, sound,
-    game: { name: 'MojaGra', version: '1.3.0', appId: 'pl.cuprumlabs.mojagra' }
+    game: { name: 'MojaGra', appId: 'pl.cuprumlabs.mojagra' }
   });
   const review = createReview({
     save,
+    plugin: InAppReview,
     ui,
     isPlaying: () => state === 'playing'
     // opcjonalne progi (wartości domyślne):
@@ -130,8 +138,12 @@ Od wersji `1.3.0` gra może prosić o ocenę w Sklepie Play systemowym oknem **G
   });
 
   // Po wygranym poziomie / nowym rekordzie (gdy nie trwa już rozgrywka i nie ma otwartego okna):
-  await review.maybeAsk({ reason: 'level_win' });
+  function onWin() {
+    state = 'idle';
+    review.maybeAsk({ reason: 'win' });
+  }
   ```
+  Uwaga: `ui.hasOpenOverlay()` blokuje prośbę także wtedy, gdy otwarte jest okno końca gry (`ui.showGameOver`). Wywołuj `maybeAsk` przed pokazaniem overlayu albo po jego zamknięciu (np. w `onAgain` / `onHome`).
 - **Kiedy wyświetla się prośba** (`review.maybeAsk({ reason })` wywołuje `requestReview()` tylko gdy spełnione są wszystkie warunki naraz):
   - gra była uruchomiona w co najmniej **3 różnych dniach** (`minDays: 3`),
   - gracz ukończył co najmniej **5 pozytywnych momentów** (`minMoments: 5`, licznik w `save.data.review.moments`),
