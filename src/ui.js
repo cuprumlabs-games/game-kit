@@ -95,6 +95,12 @@ function fitEncoded(str, maxEncodedLen, suffix = '...') {
   return chars.slice(0, lo).join('') + suffix;
 }
 
+/** Version injected by tools/build.js (__APP_VERSION__); '' outside that build (tests, other bundlers). */
+export function appVersion() {
+  // eslint-disable-next-line no-undef
+  return typeof __APP_VERSION__ !== 'undefined' ? String(__APP_VERSION__) : '';
+}
+
 /** Builds a mailto: URL capped to maxUrlLength without game save or personal data. */
 export function buildBugReportMailto({
   supportEmail = DEFAULT_SUPPORT_EMAIL,
@@ -435,7 +441,7 @@ export function createUI({
   }
 
   /** Bug report dialog that opens a pre-filled mailto: draft in the user's email client. */
-  function showBugReport({ gameName = game?.name, version = game?.version, context = game?.context, onClose } = {}) {
+  function showBugReport({ gameName = game?.name, version = game?.version || appVersion(), context = game?.context, onClose } = {}) {
     const deviceInput = h('input', { type: 'text', placeholder: t('bug.devicePlaceholder'), maxlength: 120, autocomplete: 'off' });
     const descInput = h('textarea', { rows: 3, placeholder: t('bug.descPlaceholder') });
     const close = overlay([

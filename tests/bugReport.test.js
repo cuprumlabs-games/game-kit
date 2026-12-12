@@ -345,3 +345,10 @@ test('showSettings places bugReport above privacy, opens mailto without save dat
     else Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
   }
 });
+
+test('appVersion() falls back to empty string outside the game-kit build', async () => {
+  const { appVersion } = await import('../src/ui.js');
+  assert.equal(appVersion(), '');
+  globalThis.__APP_VERSION__ = '1.0.42';
+  try { assert.equal(appVersion(), '1.0.42'); } finally { delete globalThis.__APP_VERSION__; }
+});
