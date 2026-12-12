@@ -1,6 +1,6 @@
 # Builds Snapblok for Android.
-#  - every push: debug APK (install on your phone to test)
-#  - when the signing secrets exist: signed release AAB for Google Play
+#  - pull_request / workflow_dispatch: debug APK (install on your phone to test, 2-day retention)
+#  - push to main / v* tags (when signing secrets exist): signed release AAB for Google Play (7-day retention)
 # Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 name: Android
 
@@ -47,13 +47,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Debug APK
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || env.HAS_KEYSTORE != 'true'
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Debug APK
+        id: upload-debug-apk
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
         with:
           name: snapblok-${{ env.VERSION_NAME }}-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 2
 
       - name: Release AAB (signed)
         if: env.HAS_KEYSTORE == 'true'
@@ -69,8 +75,30 @@ jobs:
           ./gradlew bundleRelease --no-daemon
           rm -f "$ANDROID_KEYSTORE_PATH"
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload Release AAB
+        id: upload-release-aab
         if: env.HAS_KEYSTORE == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
         with:
           name: snapblok-${{ env.VERSION_NAME }}-release-aab
           path: android/app/build/outputs/bundle/release/*.aab
+          retention-days: 7
+
+      - name: Warn on artifact upload failure
+        if: steps.upload-debug-apk.outcome == 'failure' || steps.upload-release-aab.outcome == 'failure'
+        env:
+          DEBUG_APK_OUTCOME: ${{ steps.upload-debug-apk.outcome }}
+          RELEASE_AAB_OUTCOME: ${{ steps.upload-release-aab.outcome }}
+        run: |
+          {
+            echo "> [!WARNING]"
+            echo "> Artifact upload failed (possibly due to GitHub Actions artifact storage quota). Build and tests succeeded."
+            if [ "$DEBUG_APK_OUTCOME" = "failure" ]; then
+              printf '> - Debug APK (`snapblok-%s-debug-apk`) was not uploaded.\n' "$VERSION_NAME"
+            fi
+            if [ "$RELEASE_AAB_OUTCOME" = "failure" ]; then
+              printf '> - Release AAB (`snapblok-%s-release-aab`) was not uploaded.\n' "$VERSION_NAME"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Artifact upload failed (check GitHub Actions artifact storage quota); tests and build succeeded."
