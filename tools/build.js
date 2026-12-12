@@ -4,9 +4,12 @@
  * web preview.  node tools/build.js [--watch]
  */
 import * as esbuild from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 
 const watch = process.argv.includes('--watch');
+// App version: VERSION_NAME from CI (1.0.<run> / tag), else the game's package.json.
+const pkgVersion = existsSync('package.json') ? JSON.parse(readFileSync('package.json', 'utf8')).version : '';
+const appVersion = process.env.VERSION_NAME || pkgVersion || '0.0.0';
 mkdirSync('dist', { recursive: true });
 
 const inline = {
@@ -35,7 +38,10 @@ const ctx = await esbuild.context({
   write: false,
   loader: { '.woff2': 'dataurl' },
   // ADS_TESTING=false only for release builds (see .github/workflows/android.yml)
-  define: { __ADS_TESTING__: process.env.ADS_TESTING === 'false' ? 'false' : 'true' },
+  define: {
+    __ADS_TESTING__: process.env.ADS_TESTING === 'false' ? 'false' : 'true',
+    __APP_VERSION__: JSON.stringify(appVersion)
+  },
   plugins: [inline]
 });
 if (watch) { await ctx.watch(); console.log('watching…'); } else { await ctx.rebuild(); await ctx.dispose(); }

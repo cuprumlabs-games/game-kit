@@ -15,7 +15,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
 | telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
-| build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania |
+| build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
 | CI | `templates/android.yml` | GitHub Actions: APK do testów + podpisany AAB, prawdziwe reklamy tylko z tagu `v*` |
 | sklep | `tools/frame.html` | ramki zrzutów ekranu 1080×1920 z podpisem |
 
@@ -61,7 +61,7 @@ updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się te
 Od wersji `1.1.0` ekran ustawień (`ui.showSettings`) ma przycisk **„Zgłoś błąd”** (nad „Prywatność i reklamy”), który otwiera okno `ui.showBugReport`:
 
 - **`createUI({ ..., game, supportEmail, bugReport })`**:
-  - `game`: `{ name, version, context }` — `context` może być stringiem, obiektem prostym lub funkcją `() => ...` (np. numer poziomu).
+  - `game`: `{ name, version, context }` — `version` można pominąć: domyślnie `__APP_VERSION__` z buildu game-kit (nie kopiuj `tools/build.js` do gry, żeby wstrzyknąć wersję); `context` może być stringiem, obiektem prostym lub funkcją `() => ...` (np. numer poziomu).
   - `supportEmail`: domyślnie `'games@cuprumlabs.pl'`.
   - `bugReport`: domyślnie `true`; ustaw `false` w `createUI` lub w `ui.showSettings({ onClose, bugReport: false })`, aby ukryć przycisk w ustawieniach.
 - **`ui.showBugReport({ gameName, version, context, onClose })`**: otwiera overlay bezpośrednio (można podać inne dane niż w `createUI`).
