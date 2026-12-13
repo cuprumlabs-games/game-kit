@@ -16,7 +16,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
-| CI | `templates/android.yml` | GitHub Actions: APK do testów + podpisany AAB, prawdziwe reklamy tylko z tagu `v*` |
+| CI | `templates/android.yml` | GitHub Actions: debug APK w PR/`workflow_dispatch` (2 dni) + podpisany AAB z `main`/tagów `v*` (7 dni), odporne na limit artefaktów |
 | sklep | `tools/frame.html` | ramki zrzutów ekranu 1080×1920 z podpisem |
 
 Działający przykład z użyciem wszystkich modułów: [`examples/minimal`](examples/minimal/src/main.js).
@@ -133,6 +133,30 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Limity i kolejka**: maks. 8 pól w `props` (wyłącznie skończone liczby i krótkie napisy do 128 znaków), kolejka offline w `localStorage` (maks. 200 zdarzeń), paczki po maks. 50 zdarzeń, maks. 500 zdarzeń dziennie na instalację.
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
+
+## CI Android (`templates/android.yml`)
+
+Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-artifact@v5`, ogranicza liczbę i czas przechowywania artefaktów (oszczędzając miesięczny limit 500 MB na GitHub Free) oraz nie psuje wyniku buildu przy przepełnieniu magazynu artefaktów.
+
+| Zdarzenie | Debug APK | Release AAB (gdy `HAS_KEYSTORE == 'true'`) |
+|---|---|---|
+| `pull_request` (`main`) | tak (`retention-days: 2`) | nie |
+| `workflow_dispatch` | tak (`retention-days: 2`) | nie |
+| `push` na `main` | nie | tak (`retention-days: 7`, używany przez `studio/automation/play-release.sh`) |
+| `push` tag `v*` | nie | tak (`retention-days: 7`, `ADS_TESTING=false`) |
+
+- **Odporność na limit miejsca:** oba kroki `actions/upload-artifact@v5` mają `continue-on-error: true`, dzięki czemu o wyniku joba decydują testy i kompilacja, a nie quota artefaktów. Gdy którykolwiek upload nie powiedzie się (`steps.<id>.outcome == 'failure'`), końcowy krok dopisuje ostrzeżenie do `$GITHUB_STEP_SUMMARY` i logu (`::warning::`).
+- **Kompilacja na `main`/tagach:** krok `Debug APK` (`./gradlew assembleDebug`) uruchamia się przy `pull_request`, `workflow_dispatch` lub gdy brak keystore (`HAS_KEYSTORE != 'true'`), żeby nie budować nieużywanego APK na `main`/tagach z aktywnym podpisywaniem AAB.
+
+### Jak przenieść zmianę do gry
+
+1. **Porównaj pliki zamiast nadpisywać w ciemno:** zestaw `templates/android.yml` z `.github/workflows/android.yml` w repozytorium gry (np. `diff -u`).
+2. **Nie usuwaj dodatkowych jobów i kroków gry:** wiele gier ma własne joby lub kroki (np. `release-smoke` w Hexpile, konfigurację `GH_PAT`, własną nazwę artefaktu). Zostaw je bez zmian — jedynie w ich krokach `upload-artifact` dopisz `retention-days` oraz `continue-on-error: true` (i zaktualizuj wersję akcji do `@v5`).
+3. **Zaktualizuj kroki w jobie `build`:**
+   - przełącz `actions/upload-artifact` na `@v5`,
+   - dla kroku uploadu Debug APK dodaj `id: upload-debug-apk`, `if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'`, `retention-days: 2` oraz `continue-on-error: true` (a przy `./gradlew assembleDebug` opcjonalnie ten sam warunek `|| env.HAS_KEYSTORE != 'true'`),
+   - dla kroków `Release AAB (signed)` oraz uploadu Release AAB ustaw `if: github.event_name == 'push' && env.HAS_KEYSTORE == 'true'` (żeby AAB powstawał tylko z `main` i tagów `v*` dla `play-release.sh`, a nie przy `workflow_dispatch`), do kroku uploadu dodaj `id: upload-release-aab`, `retention-days: 7` oraz `continue-on-error: true`,
+   - dopisz na końcu joba krok ostrzegający w `$GITHUB_STEP_SUMMARY`, gdy `steps.upload-debug-apk.outcome == 'failure' || steps.upload-release-aab.outcome == 'failure'`.
 
 ## Wersjonowanie
 
