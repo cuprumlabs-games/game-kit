@@ -1,0 +1,134 @@
+[
+  {
+    "id": "snapblok",
+    "appId": "pl.cuprumlabs.snapblok",
+    "name": { "pl": "Snapblok", "en": "Snapblok" },
+    "desc": {
+      "pl": "Układanka klockowa bez presji czasu",
+      "en": "Relaxing block-fitting puzzle"
+    },
+    "accent": "#ffd23f",
+    "icon": "🧱",
+    "enabled": true
+  },
+  {
+    "id": "hexpile",
+    "appId": "pl.cuprumlabs.hexpile",
+    "name": { "pl": "Hexpile", "en": "Hexpile" },
+    "desc": {
+      "pl": "Układaj i łącz sześciokątne stosy",
+      "en": "Stack and merge colorful hex tiles"
+    },
+    "accent": "#a855f7",
+    "icon": "🔷",
+    "enabled": true
+  },
+  {
+    "id": "pourly",
+    "appId": "pl.cuprumlabs.pourly",
+    "name": { "pl": "Pourly", "en": "Pourly" },
+    "desc": {
+      "pl": "Przelewaj kolory do pasujących fiolek",
+      "en": "Sort colorful liquids into tubes"
+    },
+    "accent": "#22c7ee",
+    "icon": "🧪",
+    "enabled": true
+  },
+  {
+    "id": "tilelink",
+    "appId": "pl.cuprumlabs.tilelink",
+    "name": { "pl": "Tilelink", "en": "Tilelink" },
+    "desc": {
+      "pl": "Łącz pasujące kafelki na planszy",
+      "en": "Connect matching tiles on the board"
+    },
+    "accent": "#3ddc84",
+    "icon": "🔗",
+    "enabled": true
+  },
+  {
+    "id": "arrowway",
+    "appId": "pl.cuprumlabs.arrowway",
+    "name": { "pl": "Arrowway", "en": "Arrowway" },
+    "desc": {
+      "pl": "Prowadź strzałki przez labirynt",
+      "en": "Guide arrows out of the grid"
+    },
+    "accent": "#ff6b6b",
+    "icon": "➡️",
+    "enabled": true
+  },
+  {
+    "id": "plopfall",
+    "appId": "pl.cuprumlabs.plopfall",
+    "name": { "pl": "Plopfall", "en": "Plopfall" },
+    "desc": {
+      "pl": "Upuszczaj i łącz kulki w większe",
+      "en": "Drop and merge balls into bigger ones"
+    },
+    "accent": "#ff9f1c",
+    "icon": "🫧",
+    "enabled": true
+  },
+  {
+    "id": "wordrift",
+    "appId": "pl.cuprumlabs.wordrift",
+    "name": { "pl": "Słowiak", "en": "Wordrift" },
+    "desc": {
+      "pl": "Układaj słowa z liter na planszy",
+      "en": "Build words from letters on the grid"
+    },
+    "accent": "#4cc9f0",
+    "icon": "🔤",
+    "enabled": true
+  },
+  {
+    "id": "pixgrid",
+    "appId": "pl.cuprumlabs.pixgrid",
+    "name": { "pl": "Pixgrid", "en": "Pixgrid" },
+    "desc": {
+      "pl": "Odkrywaj obrazki w łamigłówce",
+      "en": "Reveal pixel art with logic clues"
+    },
+    "accent": "#f72585",
+    "icon": "🎨",
+    "enabled": true
+  },
+  {
+    "id": "miedziak",
+    "appId": "pl.cuprumlabs.miedziak",
+    "name": { "pl": "Miedziak", "en": "Miedziak" },
+    "desc": {
+      "pl": "Zbieraj miedź i omijaj przeszkody",
+      "en": "Mine copper in a fast arcade game"
+    },
+    "accent": "#e07a3f",
+    "icon": "⛏️",
+    "enabled": true
+  },
+  {
+    "id": "screwtopia",
+    "appId": "pl.cuprumlabs.screwtopia",
+    "name": { "pl": "Screwtopia", "en": "Screwtopia" },
+    "desc": {
+      "pl": "Odkręcaj śrubki w sprytnej układance",
+      "en": "Unscrew bolts in a clever puzzle"
+    },
+    "accent": "#60a5fa",
+    "icon": "🔩",
+    "enabled": true
+  },
+  {
+    "id": "pasjans",
+    "appId": "pl.cuprumlabs.pasjans",
+    "name": { "pl": "Pasjans", "en": "Solitaire" },
+    "desc": {
+      "pl": "Klasyczny pasjans karciany",
+      "en": "Classic card solitaire"
+    },
+    "accent": "#34d399",
+    "icon": "🃏",
+    "enabled": false
+  }
+]
