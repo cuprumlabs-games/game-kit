@@ -141,7 +141,7 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 | Zdarzenie | Debug APK | Release AAB (gdy `HAS_KEYSTORE == 'true'`) |
 |---|---|---|
 | `pull_request` (`main`) | tak (`retention-days: 2`) | nie |
-| `workflow_dispatch` | tak (`retention-days: 2`) | tak (`retention-days: 7`) |
+| `workflow_dispatch` | tak (`retention-days: 2`) | nie |
 | `push` na `main` | nie | tak (`retention-days: 7`, używany przez `studio/automation/play-release.sh`) |
 | `push` tag `v*` | nie | tak (`retention-days: 7`, `ADS_TESTING=false`) |
 
@@ -155,7 +155,7 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 3. **Zaktualizuj kroki w jobie `build`:**
    - przełącz `actions/upload-artifact` na `@v5`,
    - dla kroku uploadu Debug APK dodaj `id: upload-debug-apk`, `if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'`, `retention-days: 2` oraz `continue-on-error: true` (a przy `./gradlew assembleDebug` opcjonalnie ten sam warunek `|| env.HAS_KEYSTORE != 'true'`),
-   - dla kroku uploadu Release AAB zachowaj `if: env.HAS_KEYSTORE == 'true'` (żeby AAB z `main` i tagów `v*` dalej powstawał dla `play-release.sh`), dodaj `id: upload-release-aab`, `retention-days: 7` oraz `continue-on-error: true`,
+   - dla kroków `Release AAB (signed)` oraz uploadu Release AAB ustaw `if: github.event_name == 'push' && env.HAS_KEYSTORE == 'true'` (żeby AAB powstawał tylko z `main` i tagów `v*` dla `play-release.sh`, a nie przy `workflow_dispatch`), do kroku uploadu dodaj `id: upload-release-aab`, `retention-days: 7` oraz `continue-on-error: true`,
    - dopisz na końcu joba krok ostrzegający w `$GITHUB_STEP_SUMMARY`, gdy `steps.upload-debug-apk.outcome == 'failure' || steps.upload-release-aab.outcome == 'failure'`.
 
 ## Wersjonowanie

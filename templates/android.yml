@@ -62,7 +62,7 @@ jobs:
           retention-days: 2
 
       - name: Release AAB (signed)
-        if: env.HAS_KEYSTORE == 'true'
+        if: github.event_name == 'push' && env.HAS_KEYSTORE == 'true'
         working-directory: android
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/upload.jks
@@ -77,7 +77,7 @@ jobs:
 
       - name: Upload Release AAB
         id: upload-release-aab
-        if: env.HAS_KEYSTORE == 'true'
+        if: github.event_name == 'push' && env.HAS_KEYSTORE == 'true'
         continue-on-error: true
         uses: actions/upload-artifact@v5
         with:
