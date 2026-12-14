@@ -10,6 +10,7 @@
  */
 
 import { createUpdater } from './update.js';
+import { createCrossPromo } from './crosspromo.js';
 
 export const DEFAULT_SUPPORT_EMAIL = 'games@cuprumlabs.pl';
 export const MAX_MAILTO_LENGTH = 1800;
@@ -207,6 +208,7 @@ export function createUI({
   bugReport = true,
   autoCheck = true,
   updater = null,
+  crossPromo = null,
   openUrl
 }) {
   const { t } = i18n;
@@ -215,6 +217,34 @@ export function createUI({
   let layer;
   let autoChecked = false;
   let boundUpdater = updater;
+
+  function resolveCrossPromo(opt) {
+    if (!opt) return null;
+    if (typeof opt.pick === 'function' && typeof opt.list === 'function') return opt;
+    const cfg = typeof opt === 'object' ? opt : {};
+    return createCrossPromo({
+      save,
+      i18n,
+      currentAppId: cfg.currentAppId || game?.appId || '',
+      openUrl,
+      ...cfg
+    });
+  }
+  const defaultCrossPromo = resolveCrossPromo(crossPromo);
+  const pickedByPromo = new WeakMap();
+
+  function getSessionPicked(promo) {
+    if (!promo || promo.isDismissed?.()) return null;
+    if (pickedByPromo.has(promo)) {
+      const cached = pickedByPromo.get(promo);
+      if (!cached) return null;
+      const fresh = promo.list?.().find((g) => g.appId === cached.appId);
+      return fresh || cached;
+    }
+    const picked = promo.pick?.() || null;
+    pickedByPromo.set(promo, picked);
+    return picked;
+  }
 
   function scheduleAutoCheck() {
     if (!autoCheck || autoChecked) return;
@@ -290,7 +320,51 @@ export function createUI({
     return hud;
   }
 
-  function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings }) {
+  function buildCrossPromoTile(promo) {
+    const picked = getSessionPicked(promo);
+    if (!picked) return null;
+    let tile;
+    const openGame = () => promo.open?.(picked);
+    const closeBtn = h('button', {
+      type: 'button',
+      class: 'cp-close',
+      'aria-label': t('crosspromo.dismiss'),
+      onclick: (e) => {
+        e?.stopPropagation?.();
+        promo.dismiss?.();
+        pickedByPromo.delete(promo);
+        tile.remove();
+      }
+    }, '×');
+    const seeBtn = h('button', {
+      type: 'button',
+      class: 'btn mini cp-cta',
+      'aria-label': `${t('crosspromo.see')}: ${picked.name}`,
+      onclick: (e) => {
+        e?.stopPropagation?.();
+        openGame();
+      }
+    }, t('crosspromo.see'));
+    tile = h('div', {
+      class: 'cp-tile',
+      style: `--cp:${picked.accent || '#ffd23f'}`,
+      onclick: (e) => {
+        if (e?.target === closeBtn || closeBtn.contains?.(e?.target)) return;
+        openGame();
+      }
+    },
+      h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, picked.icon || '🎮'),
+      h('div', { class: 'cp-info' },
+        h('div', { class: 'cp-kicker' }, t('crosspromo.title')),
+        h('div', { class: 'cp-name' }, picked.name),
+        picked.desc ? h('div', { class: 'cp-desc' }, picked.desc) : null),
+      seeBtn,
+      closeBtn);
+    return tile;
+  }
+
+  function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings, crossPromo: homePromo }) {
+    const promo = homePromo === false ? null : (homePromo !== undefined ? resolveCrossPromo(homePromo) : defaultCrossPromo);
     const close = overlay([
       logo(title, colors),
       h('p', { class: 'tagline' }, t('app.tagline')),
@@ -301,7 +375,8 @@ export function createUI({
       hasSaved ? h('button', { class: 'btn ghost', onclick: () => { close(); onPlay(); } }, t('home.newGame')) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`),
-        h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`))
+        h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`)),
+      buildCrossPromoTile(promo)
     ], { cls: 'home' });
     scheduleAutoCheck();
     return close;
@@ -473,7 +548,44 @@ export function createUI({
     return close;
   }
 
-  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport } = {}) {
+  function showGames({ crossPromo: gamesPromo, onClose } = {}) {
+    const promo = gamesPromo !== undefined ? resolveCrossPromo(gamesPromo) : defaultCrossPromo;
+    const items = promo ? promo.list() : [];
+    const list = items.length
+      ? h('div', { class: 'games-list' }, items.map((g) => {
+          const openGame = () => promo.open?.(g);
+          const seeBtn = h('button', {
+            type: 'button',
+            class: 'btn mini cp-cta',
+            'aria-label': `${t('crosspromo.see')}: ${g.name}`,
+            onclick: (e) => {
+              e?.stopPropagation?.();
+              openGame();
+            }
+          }, t('crosspromo.see'));
+          return h('div', {
+            class: 'game-row',
+            style: `--cp:${g.accent || '#ffd23f'}`,
+            onclick: openGame
+          },
+            h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, g.icon || '🎮'),
+            h('div', { class: 'cp-info' },
+              h('div', { class: 'cp-name' }, g.name),
+              g.desc ? h('div', { class: 'cp-desc' }, g.desc) : null),
+            seeBtn);
+        }))
+      : h('p', { class: 'note' }, t('crosspromo.empty'));
+    const close = overlay([
+      h('h2', {}, t('crosspromo.listTitle')),
+      list,
+      h('button', { type: 'button', class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
+    ], { cls: 'games', dismiss: () => onClose?.() });
+    return close;
+  }
+
+  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, ourGames } = {}) {
+    const promo = ourGames === false ? null : (ourGames ? resolveCrossPromo(ourGames) : defaultCrossPromo);
+    const gamesList = promo ? promo.list() : [];
     const row = (label, key) => {
       const btn = h('button', { class: `switch ${d().settings[key] ? 'on' : ''}`, 'aria-label': label }, h('i'));
       btn.onclick = () => {
@@ -493,6 +605,13 @@ export function createUI({
       row(t('settings.haptics'), 'haptics'),
       h('div', { class: 'set-row' }, h('span', {}, t('settings.lang')), lang),
       ...extraRows,
+      promo && gamesList.length
+        ? h('button', {
+            type: 'button',
+            class: 'set-row set-link',
+            onclick: () => showGames({ crossPromo: promo })
+          }, h('span', {}, t('settings.ourGames')), h('span', { class: 'set-arrow', 'aria-hidden': 'true' }, '›'))
+        : null,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
       showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
       !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
@@ -502,7 +621,7 @@ export function createUI({
   }
 
   const api = {
-    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport,
+    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, showGames,
     initLayer(root) { layer = root; }
   };
   Object.defineProperty(api, Symbol.for('game-kit.updater'), {
