@@ -73,6 +73,7 @@ export async function openStoreUrl(appId, { openUrl } = {}) {
 
   const win = globalThis.window;
   const openFn = win?.open || globalThis.open;
+  const loc = win?.location || globalThis.location;
   if (isAndroidEnv()) {
     if (typeof openFn === 'function') {
       try {
@@ -84,19 +85,31 @@ export async function openStoreUrl(appId, { openUrl } = {}) {
         if (w) return true;
       } catch { /* fall back to location */ }
     }
-    if (win?.location) { win.location.href = urls.market; return true; }
-    if (globalThis.location) { globalThis.location.href = urls.market; return true; }
+    if (loc) {
+      try {
+        loc.href = urls.market;
+        return true;
+      } catch { /* fall back to web URL */ }
+      try {
+        loc.href = urls.web;
+        return true;
+      } catch { /* ignore */ }
+    }
     return false;
   }
 
   if (typeof openFn === 'function') {
     try {
-      openFn(urls.web, '_blank', 'noopener');
-      return true;
+      const w = openFn(urls.web, '_blank', 'noopener');
+      if (w) return true;
     } catch { /* fall back to location */ }
   }
-  if (win?.location) { win.location.href = urls.web; return true; }
-  if (globalThis.location) { globalThis.location.href = urls.web; return true; }
+  if (loc) {
+    try {
+      loc.href = urls.web;
+      return true;
+    } catch { /* ignore */ }
+  }
   return false;
 }
 
@@ -136,10 +149,11 @@ export function createCrossPromo({
   let memoryDismissedAt = 0;
 
   function isEligible(game) {
+    if (!current) return false;
     if (!game || game.enabled === false) return false;
     const appId = String(game.appId || '').trim();
     if (!appId) return false;
-    if (current && appId === current) return false;
+    if (appId === current) return false;
     return true;
   }
 

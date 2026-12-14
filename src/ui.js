@@ -231,6 +231,20 @@ export function createUI({
     });
   }
   const defaultCrossPromo = resolveCrossPromo(crossPromo);
+  const pickedByPromo = new WeakMap();
+
+  function getSessionPicked(promo) {
+    if (!promo || promo.isDismissed?.()) return null;
+    if (pickedByPromo.has(promo)) {
+      const cached = pickedByPromo.get(promo);
+      if (!cached) return null;
+      const fresh = promo.list?.().find((g) => g.appId === cached.appId);
+      return fresh || cached;
+    }
+    const picked = promo.pick?.() || null;
+    pickedByPromo.set(promo, picked);
+    return picked;
+  }
 
   function scheduleAutoCheck() {
     if (!autoCheck || autoChecked) return;
@@ -307,8 +321,7 @@ export function createUI({
   }
 
   function buildCrossPromoTile(promo) {
-    if (!promo || promo.isDismissed?.()) return null;
-    const picked = promo.pick?.();
+    const picked = getSessionPicked(promo);
     if (!picked) return null;
     let tile;
     const openGame = () => promo.open?.(picked);
@@ -317,30 +330,27 @@ export function createUI({
       class: 'cp-close',
       'aria-label': t('crosspromo.dismiss'),
       onclick: (e) => {
-        e.stopPropagation();
+        e?.stopPropagation?.();
         promo.dismiss?.();
+        pickedByPromo.delete(promo);
         tile.remove();
       }
     }, '×');
     const seeBtn = h('button', {
       type: 'button',
       class: 'btn mini cp-cta',
+      'aria-label': `${t('crosspromo.see')}: ${picked.name}`,
       onclick: (e) => {
-        e.stopPropagation();
+        e?.stopPropagation?.();
         openGame();
       }
     }, t('crosspromo.see'));
     tile = h('div', {
       class: 'cp-tile',
-      role: 'button',
-      tabindex: '0',
       style: `--cp:${picked.accent || '#ffd23f'}`,
-      onclick: openGame,
-      onkeydown: (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openGame();
-        }
+      onclick: (e) => {
+        if (e?.target === closeBtn || closeBtn.contains?.(e?.target)) return;
+        openGame();
       }
     },
       h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, picked.icon || '🎮'),
@@ -542,31 +552,28 @@ export function createUI({
     const promo = gamesPromo !== undefined ? resolveCrossPromo(gamesPromo) : defaultCrossPromo;
     const items = promo ? promo.list() : [];
     const list = items.length
-      ? h('div', { class: 'games-list' }, items.map((g) => h('div', {
-          class: 'game-row',
-          role: 'button',
-          tabindex: '0',
-          style: `--cp:${g.accent || '#ffd23f'}`,
-          onclick: () => promo.open?.(g),
-          onkeydown: (e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              promo.open?.(g);
-            }
-          }
-        },
-          h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, g.icon || '🎮'),
-          h('div', { class: 'cp-info' },
-            h('div', { class: 'cp-name' }, g.name),
-            g.desc ? h('div', { class: 'cp-desc' }, g.desc) : null),
-          h('button', {
+      ? h('div', { class: 'games-list' }, items.map((g) => {
+          const openGame = () => promo.open?.(g);
+          const seeBtn = h('button', {
             type: 'button',
             class: 'btn mini cp-cta',
+            'aria-label': `${t('crosspromo.see')}: ${g.name}`,
             onclick: (e) => {
-              e.stopPropagation();
-              promo.open?.(g);
+              e?.stopPropagation?.();
+              openGame();
             }
-          }, t('crosspromo.see')))))
+          }, t('crosspromo.see'));
+          return h('div', {
+            class: 'game-row',
+            style: `--cp:${g.accent || '#ffd23f'}`,
+            onclick: openGame
+          },
+            h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, g.icon || '🎮'),
+            h('div', { class: 'cp-info' },
+              h('div', { class: 'cp-name' }, g.name),
+              g.desc ? h('div', { class: 'cp-desc' }, g.desc) : null),
+            seeBtn);
+        }))
       : h('p', { class: 'note' }, t('crosspromo.empty'));
     const close = overlay([
       h('h2', {}, t('crosspromo.listTitle')),

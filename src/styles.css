@@ -130,7 +130,8 @@ select option { color: #000; }
 .cp-name { font-size: 15px; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-desc { font-size: 12px; font-weight: 600; color: var(--ink-soft); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.mini.cp-cta { flex: none; min-height: 32px; font-size: 13px; padding: 4px 10px; border-radius: 11px; }
-.cp-close { flex: none; width: 24px; height: 24px; border-radius: 50%; background: rgba(255,255,255,.12); color: var(--ink-soft); font-size: 15px; font-weight: 800; line-height: 1; display: grid; place-items: center; padding: 0; }
+.cp-close { position: relative; flex: none; width: 36px; height: 36px; margin: -4px -4px -4px -2px; border-radius: 50%; background: transparent; color: var(--ink-soft); font-size: 16px; font-weight: 800; line-height: 1; display: grid; place-items: center; padding: 0; }
+.cp-close::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: rgba(255,255,255,.12); }
 .card.games { width: min(460px, 100%); }
 .games-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 55vh; min-height: 0; touch-action: pan-y; }
 .game-row { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 16px; background: rgba(255,255,255,.07); text-align: left; cursor: pointer; }
