@@ -30,7 +30,7 @@ npm test
 ## Użycie w grze
 
 ```json
-"dependencies": { "game-kit": "github:cuprumlabs-games/game-kit#v1.1.0" },
+"dependencies": { "game-kit": "https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz" },
 "devDependencies": { "esbuild": "^0.28.0" }
 ```
 
@@ -65,8 +65,8 @@ updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się te
 import { mulberry32, hashSeed, shuffle, pick } from 'game-kit/rng';
 // albo: import { mulberry32, hashSeed, shuffle, pick } from 'game-kit';
 
-const seed = hashSeed('daily', '2026-12-16');
-const rnd = mulberry32(seed);
+const seed = hashSeed('pourly', 1, 5);   // FNV-1a (0x2c) zgodny z Pourly
+const rnd = mulberry32(seed);           // mulberry32/shuffle/pick zgodne z Pourly/Wordrift/Pasjans
 const deck = shuffle([1, 2, 3, 4, 5], rnd); // nowa tablica, nie mutuje wejścia
 const bonus = pick(['undo', 'hint', 'coin'], rnd);
 ```
@@ -212,6 +212,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają wersję (`#v1.0.0`) i aktualizują ją świadomie.
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie.
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

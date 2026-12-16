@@ -220,6 +220,7 @@ export function createUI({
   const shop = {
     addTab({ id, label, render }) {
       if (!id || typeof render !== 'function') throw new Error('shop.addTab: id and render are required');
+      if (id === 'themes' || id === 'store') throw new Error(`shop.addTab: "${id}" is a reserved tab id`);
       const idx = customTabs.findIndex((x) => x.id === id);
       const entry = { id, label, render };
       if (idx >= 0) customTabs[idx] = entry;

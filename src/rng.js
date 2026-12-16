@@ -1,9 +1,10 @@
 /**
- * Deterministic seeded PRNG (mulberry32) and helpers, matching Pourly/Wordrift/Pasjans.
- * Same seeds produce identical sequences across devices and sessions.
+ * Deterministic seeded PRNG (mulberry32) and helpers.
+ * `mulberry32`, `shuffle`, and `pick` match Pourly/Wordrift/Pasjans;
+ * `hashSeed` matches Pourly's FNV-1a (0x2c separator; Wordrift uses 0x9e3779b9 without imul).
  */
 
-/** FNV-1a 32-bit hash of one or more string/number parts into an unsigned 32-bit seed. */
+/** FNV-1a 32-bit hash of one or more string/number parts into an unsigned 32-bit seed (Pourly-compatible). */
 export function hashSeed(...parts) {
   let h = 0x811c9dc5;
   for (const p of parts) {

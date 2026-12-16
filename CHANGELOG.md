@@ -4,7 +4,7 @@
 
 W pełni wstecznie zgodne wydanie zbierające wspólne usprawnienia zgłoszone przez gry:
 
-- **`src/rng.js` (`game-kit/rng` oraz eksport główny `game-kit`)**: deterministyczny generator `mulberry32(seed)`, funkcja haszująca `hashSeed(...parts)` (zgodna z Pourly/Wordrift/Pasjans), niemutujące `shuffle(arr, rnd)` oraz `pick(arr, rnd)`.
+- **`src/rng.js` (`game-kit/rng` oraz eksport główny `game-kit`)**: deterministyczny generator `mulberry32(seed)`, niemutujące `shuffle(arr, rnd)` oraz `pick(arr, rnd)` (zgodne z Pourly/Wordrift/Pasjans), a także `hashSeed(...parts)` (FNV-1a z separatorem `0x2c`, zgodny z Pourly; Wordrift używa osobnego wariantu `h ^= 0x9e3779b9` bez końcowego mnożenia).
 - **`createUI` (`src/ui.js`)**:
   - `ads` i `store` mogą być `null` (`showSettings` bezpiecznie pomija `ads.isMock`, `showShop` nie zakłada obecności `ads`/`store`).
   - `showHome`: nowe opcje `showShop: false`, `playLabel` oraz `subline` (zastępuje linię „Rekord”).

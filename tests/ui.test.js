@@ -259,6 +259,10 @@ test('showShop({ tab }) opens requested tab and shop.addTab registers custom tab
   const buyBtn = findAll(layer, (el) => el.classList.contains('screw-list'))[0].children[0];
   buyBtn.click();
   assert.equal(save.data.coins, 130);
+
+  // Reserved built-in tab IDs ('themes', 'store') are rejected
+  assert.throws(() => ui.shop.addTab({ id: 'themes', label: 'X', render: () => null }), /reserved/);
+  assert.throws(() => ui.shop.addTab({ id: 'store', label: 'Y', render: () => null }), /reserved/);
 }));
 
 test('toast supports position option (top / bottom, defaults to bottom)', () => withDom(({ doc, layer }) => {

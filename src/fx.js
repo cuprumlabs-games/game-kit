@@ -48,9 +48,8 @@ export class FX {
     }
   }
 
-  flash(x, y, size, color, opts = 0, extra = {}) {
-    const o = typeof opts === 'number' ? { delay: opts, ...extra } : (opts || {});
-    const { delay = 0, shape = 'rect' } = o;
+  flash(x, y, size, color, opts = 0) {
+    const { delay = 0, shape = 'rect' } = typeof opts === 'number' ? { delay: opts } : (opts || {});
     this.flashes.push({ x, y, size, color, t: 0, delay, shape });
   }
 
