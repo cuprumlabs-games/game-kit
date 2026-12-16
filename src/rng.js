@@ -1,0 +1,47 @@
+/**
+ * Deterministic seeded PRNG (mulberry32) and helpers, matching Pourly/Wordrift/Pasjans.
+ * Same seeds produce identical sequences across devices and sessions.
+ */
+
+/** FNV-1a 32-bit hash of one or more string/number parts into an unsigned 32-bit seed. */
+export function hashSeed(...parts) {
+  let h = 0x811c9dc5;
+  for (const p of parts) {
+    const s = String(p);
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    h ^= 0x2c;
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** Deterministic PRNG returning floats in [0, 1). */
+export function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Fisher-Yates shuffle returning a new array without mutating the input. */
+export function shuffle(arr, rnd = Math.random) {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** Picks a random element from arr using rnd (defaults to Math.random). */
+export function pick(arr, rnd = Math.random) {
+  if (!arr.length) return undefined;
+  return arr[Math.floor(rnd() * arr.length)];
+}

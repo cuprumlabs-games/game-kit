@@ -196,8 +196,8 @@ export function h(tag, attrs = {}, ...kids) {
 export function createUI({
   save,
   i18n,
-  ads,
-  store,
+  ads = null,
+  store = null,
   sound,
   themes = [],
   renderThemePreview,
@@ -215,6 +215,18 @@ export function createUI({
   let layer;
   let autoChecked = false;
   let boundUpdater = updater;
+  const customTabs = [];
+
+  const shop = {
+    addTab({ id, label, render }) {
+      if (!id || typeof render !== 'function') throw new Error('shop.addTab: id and render are required');
+      const idx = customTabs.findIndex((x) => x.id === id);
+      const entry = { id, label, render };
+      if (idx >= 0) customTabs[idx] = entry;
+      else customTabs.push(entry);
+      return shop;
+    }
+  };
 
   function scheduleAutoCheck() {
     if (!autoCheck || autoChecked) return;
@@ -240,9 +252,11 @@ export function createUI({
     return close;
   }
 
-  function toast(msg) {
+  function toast(msg, opts) {
+    const rawPos = typeof opts === 'string' ? opts : (opts?.position ?? opts?.pos);
+    const pos = rawPos === 'top' ? 'top' : 'bottom';
     document.querySelectorAll('.toast').forEach((old) => old.remove());   // one at a time
-    const el = h('div', { class: 'toast' }, msg);
+    const el = h('div', { class: pos === 'top' ? 'toast top' : 'toast' }, msg);
     document.body.append(el);
     requestAnimationFrame(() => el.classList.add('in'));
     setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 300); }, 2200);
@@ -290,17 +304,21 @@ export function createUI({
     return hud;
   }
 
-  function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings }) {
+  function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings, showShop: hasShop = true, playLabel, subline } = {}) {
+    const primaryLabel = playLabel ?? `▶ ${hasSaved ? t('home.continue') : t('home.play')}`;
+    const subEl = subline !== undefined
+      ? (subline != null && subline !== false && subline !== '' ? h('div', { class: 'home-best' }, subline) : null)
+      : (best != null ? h('div', { class: 'home-best' }, h('span', { class: 'crown' }, '♛'), ` ${t('home.best')}: ${fmt(best)}`) : null);
     const close = overlay([
       logo(title, colors),
       h('p', { class: 'tagline' }, t('app.tagline')),
-      best != null ? h('div', { class: 'home-best' }, h('span', { class: 'crown' }, '♛'), ` ${t('home.best')}: ${fmt(best)}`) : null,
+      subEl,
       hasSaved
-        ? h('button', { class: 'btn primary big', onclick: () => { close(); onContinue(); } }, `▶ ${t('home.continue')}`)
-        : h('button', { class: 'btn primary big', onclick: () => { close(); onPlay(); } }, `▶ ${t('home.play')}`),
+        ? h('button', { class: 'btn primary big', onclick: () => { close(); onContinue(); } }, primaryLabel)
+        : h('button', { class: 'btn primary big', onclick: () => { close(); onPlay(); } }, primaryLabel),
       hasSaved ? h('button', { class: 'btn ghost', onclick: () => { close(); onPlay(); } }, t('home.newGame')) : null,
       h('div', { class: 'row' },
-        h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`),
+        hasShop ? h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`) : null,
         h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`))
     ], { cls: 'home' });
     scheduleAutoCheck();
@@ -355,20 +373,10 @@ export function createUI({
     return close;
   }
 
-  function showShop({ onClose, onTheme, refresh = () => {} }) {
-    let tab = themes.length ? 'themes' : 'store';
+  function showShop({ onClose, onTheme, refresh = () => {}, tab: initialTab } = {}) {
     const body = h('div', { class: 'shop-body' });
     const tabs = h('div', { class: 'tabs' });
     const coinsEl = h('div', { class: 'pill coins static' });
-
-    const render = () => {
-      coinsEl.innerHTML = `<span class="coin"></span>${fmt(d().coins)}`;
-      tabs.replaceChildren(
-        themes.length ? h('button', { class: `tab ${tab === 'themes' ? 'on' : ''}`, onclick: () => { tab = 'themes'; render(); } }, t('shop.themes')) : null,
-        h('button', { class: `tab ${tab === 'store' ? 'on' : ''}`, onclick: () => { tab = 'store'; render(); } }, t('shop.store')));
-      body.replaceChildren(tab === 'themes' ? themesGrid() : storeList());
-      refresh();
-    };
 
     const themesGrid = () => h('div', { class: 'theme-grid' }, themes.map((th) => {
       const owned = th.price === 0 || d().themes.includes(th.id);
@@ -390,38 +398,73 @@ export function createUI({
 
     const storeList = () => {
       const list = h('div', { class: 'store-list' });
-      list.append(h('div', { class: 'product' },
-        h('div', { class: 'p-icon' }, '🎬'),
-        h('div', { class: 'p-info' }, h('b', {}, t('shop.watchAd')), h('small', {}, t('shop.watchAdSub', { n: freeCoinsReward }))),
-        h('button', { class: 'btn mini', onclick: async () => { if (await ads.rewarded()) { save.addCoins(freeCoinsReward); render(); } else toast(t('ads.unavailable')); } }, t('shop.free'))));
-      for (const p of store.products) {
-        if (p.kind === 'non-consumable' && store.owned(p.id)) continue;
-        if (p.entitlement === 'no_ads' && !p.coins && d().noAds) continue;
-        const btn = h('button', { class: 'btn mini gold' }, p.price);
-        store.price(p.id).then((pr) => { btn.textContent = pr; });
-        btn.onclick = async () => {
-          btn.disabled = true;
-          const res = await store.buy(p.id);
-          if (res.ok) { toast(t('shop.bought')); if (p.theme) onTheme?.(themes.find((x) => x.id === d().theme)); }
-          else if (!res.cancelled) toast(t('shop.failed'));
-          render();
-        };
-        list.append(h('div', { class: `product ${p.badge ? 'featured' : ''}` },
-          p.badge ? h('div', { class: 'badge' }, t(`badge.${p.badge}`)) : null,
-          h('div', { class: 'p-icon' }, p.icon || '🪙'),
-          h('div', { class: 'p-info' }, h('b', {}, t(`product.${p.id}`)), h('small', {}, t(`product.${p.id}.desc`))),
-          btn));
+      if (ads) {
+        list.append(h('div', { class: 'product' },
+          h('div', { class: 'p-icon' }, '🎬'),
+          h('div', { class: 'p-info' }, h('b', {}, t('shop.watchAd')), h('small', {}, t('shop.watchAdSub', { n: freeCoinsReward }))),
+          h('button', { class: 'btn mini', onclick: async () => { if (await ads.rewarded()) { save.addCoins(freeCoinsReward); render(); } else toast(t('ads.unavailable')); } }, t('shop.free'))));
       }
-      list.append(h('button', { class: 'btn ghost', onclick: async () => { const r = await store.restore(); toast(r.ok ? t('shop.restored') : t('shop.failed')); render(); } }, t('shop.restore')));
-      if (store.isMock) list.append(h('p', { class: 'note' }, t('shop.mock')));
+      if (store) {
+        for (const p of store.products || []) {
+          if (p.kind === 'non-consumable' && store.owned(p.id)) continue;
+          if (p.entitlement === 'no_ads' && !p.coins && d().noAds) continue;
+          const btn = h('button', { class: 'btn mini gold' }, p.price);
+          store.price(p.id).then((pr) => { btn.textContent = pr; });
+          btn.onclick = async () => {
+            btn.disabled = true;
+            const res = await store.buy(p.id);
+            if (res.ok) { toast(t('shop.bought')); if (p.theme) onTheme?.(themes.find((x) => x.id === d().theme)); }
+            else if (!res.cancelled) toast(t('shop.failed'));
+            render();
+          };
+          list.append(h('div', { class: `product ${p.badge ? 'featured' : ''}` },
+            p.badge ? h('div', { class: 'badge' }, t(`badge.${p.badge}`)) : null,
+            h('div', { class: 'p-icon' }, p.icon || '🪙'),
+            h('div', { class: 'p-info' }, h('b', {}, t(`product.${p.id}`)), h('small', {}, t(`product.${p.id}.desc`))),
+            btn));
+        }
+        list.append(h('button', { class: 'btn ghost', onclick: async () => { const r = await store.restore(); toast(r.ok ? t('shop.restored') : t('shop.failed')); render(); } }, t('shop.restore')));
+        if (store.isMock) list.append(h('p', { class: 'note' }, t('shop.mock')));
+      }
       return list;
     };
 
-    const close = overlay([
+    const getTabs = () => {
+      const list = [];
+      if (themes.length) list.push({ id: 'themes', label: t('shop.themes'), render: themesGrid });
+      if (store || ads) list.push({ id: 'store', label: t('shop.store'), render: storeList });
+      for (const ct of customTabs) list.push(ct);
+      return list;
+    };
+
+    const initialList = getTabs();
+    let tab = initialList.some((tb) => tb.id === initialTab) ? initialTab : initialList[0]?.id;
+
+    let close = () => {};
+    const render = () => {
+      coinsEl.innerHTML = `<span class="coin"></span>${fmt(d().coins)}`;
+      const list = getTabs();
+      if (!list.some((tb) => tb.id === tab)) tab = list[0]?.id;
+      tabs.replaceChildren(...list.map((tb) => {
+        const label = typeof tb.label === 'function' ? tb.label() : tb.label;
+        return h('button', {
+          class: `tab ${tab === tb.id ? 'on' : ''}`,
+          onclick: () => { tab = tb.id; render(); }
+        }, label);
+      }));
+      const active = list.find((tb) => tb.id === tab);
+      const out = active ? active.render({ render, close, refresh, toast, h, save, i18n }) : null;
+      if (Array.isArray(out)) body.replaceChildren(...out.filter((x) => x != null && x !== false));
+      else if (out != null && out !== false) body.replaceChildren(out);
+      else body.replaceChildren();
+      refresh();
+    };
+
+    close = overlay([
       h('div', { class: 'card-head' }, h('h2', {}, t('shop.title')), coinsEl),
       tabs, body,
-      h('button', { class: 'btn primary', onclick: () => { close(); onClose(); } }, t('common.close'))
-    ], { cls: 'shop', dismiss: onClose });
+      h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
+    ], { cls: 'shop', dismiss: () => onClose?.() });
     render();
     return close;
   }
@@ -495,14 +538,14 @@ export function createUI({
       ...extraRows,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
       showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
-      !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
+      ads && !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
       h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
     ], { cls: 'settings', dismiss: () => onClose?.() });
     return close;
   }
 
   const api = {
-    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport,
+    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, shop,
     initLayer(root) { layer = root; }
   };
   Object.defineProperty(api, Symbol.for('game-kit.updater'), {

@@ -11,7 +11,7 @@ export class FX {
   constructor() {
     this.particles = [];
     this.texts = [];
-    this.flashes = [];   // { x, y, size, color, t0, delay }
+    this.flashes = [];   // { x, y, size, color, t, delay, shape }
     this.rings = [];     // shockwaves
     this.shakeAmp = 0;
     this.shakeX = 0;
@@ -24,13 +24,13 @@ export class FX {
 
   shake(amount) { this.shakeAmp = Math.max(this.shakeAmp, amount); }
 
-  burst(x, y, color, size, { count = 7, delay = 0, power = 1 } = {}) {
+  burst(x, y, color, size, { count = 7, delay = 0, power = 1, maxSize = 16 } = {}) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = (0.12 + Math.random() * 0.32) * size * power;
       this.particles.push({
         x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - size * 0.18 * power,
-        s: size * (0.12 + Math.random() * 0.2), rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+        s: Math.min(maxSize, size * (0.12 + Math.random() * 0.2)), rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
         color, life: 0, max: 38 + Math.random() * 26, delay, kind: Math.random() < 0.3 ? 'spark' : 'chip'
       });
     }
@@ -48,8 +48,10 @@ export class FX {
     }
   }
 
-  flash(x, y, size, color, delay = 0) {
-    this.flashes.push({ x, y, size, color, t: 0, delay });
+  flash(x, y, size, color, opts = 0, extra = {}) {
+    const o = typeof opts === 'number' ? { delay: opts, ...extra } : (opts || {});
+    const { delay = 0, shape = 'rect' } = o;
+    this.flashes.push({ x, y, size, color, t: 0, delay, shape });
   }
 
   ring(x, y, radius, color) {
@@ -93,10 +95,22 @@ export class FX {
       ctx.globalAlpha = (1 - p) * 0.85;
       ctx.globalCompositeOperation = 'lighter';     // additive: reads as light, not as a grey box
       ctx.fillStyle = f.color;
-      const r = s * 0.2;
-      ctx.beginPath();
-      ctx.roundRect(f.x - s / 2, f.y - s / 2, s, s, r);
-      ctx.fill();
+      if (f.shape === 'circle') {
+        if (typeof ctx.createRadialGradient === 'function') {
+          const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, s / 2);
+          g.addColorStop(0, f.color);
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+        }
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, s / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const r = s * 0.2;
+        ctx.beginPath();
+        ctx.roundRect(f.x - s / 2, f.y - s / 2, s, s, r);
+        ctx.fill();
+      }
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;

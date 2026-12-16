@@ -11,8 +11,9 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
-| fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
+| fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
+| rng | `game-kit/rng` | deterministyczny PRNG: `mulberry32`, `hashSeed`, `shuffle`, `pick` (również z `game-kit`) |
 | telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
@@ -55,6 +56,57 @@ const updater = createUpdater({ ui, i18n, save });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
+
+## Nowości w 1.3.0
+
+### Deterministyczny RNG (`game-kit/rng`)
+
+```js
+import { mulberry32, hashSeed, shuffle, pick } from 'game-kit/rng';
+// albo: import { mulberry32, hashSeed, shuffle, pick } from 'game-kit';
+
+const seed = hashSeed('daily', '2026-12-16');
+const rnd = mulberry32(seed);
+const deck = shuffle([1, 2, 3, 4, 5], rnd); // nowa tablica, nie mutuje wejścia
+const bonus = pick(['undo', 'hint', 'coin'], rnd);
+```
+
+### Elastyczny `createUI`, ekran startowy, sklep i toasty
+
+- **`ads: null` / `store: null`**: w `createUI` oba moduły są opcjonalne (`showSettings` pomija przycisk prywatności bez czytania `ads.isMock`, a `showShop` ukrywa sekcję reklam/IAP, gdy ich nie podano).
+- **`showHome({ showShop, playLabel, subline, ... })`**:
+  ```js
+  ui.showHome({
+    title: 'POURLY',
+    colors: ['#ff4f6d', '#ffd23f', '#22c7ee'],
+    showShop: false,              // ukrywa przycisk „Sklep”
+    playLabel: '▶ Poziom 12',     // własna etykieta głównego przycisku
+    subline: 'Wyzwanie dnia 🔥 4', // zastępuje linię „Rekord” (null/'' ją ukrywa)
+    onPlay, onSettings
+  });
+  ```
+- **Sklep (`showShop`, `ui.shop.addTab`, zmienne CSS)**:
+  ```js
+  ui.shop.addTab({
+    id: 'screws',
+    label: 'Śruby',
+    render: ({ render, h }) => h('div', { class: 'store-list' },
+      h('button', { class: 'btn mini', onclick: () => { /* ... */ render(); } }, 'Kup'))
+  });
+
+  ui.showShop({ tab: 'screws', onClose: () => {} }); // otwiera od razu wskazaną zakładkę
+  ```
+  Lista sklepu przewija się wewnątrz `.shop-body` przy stale widocznym przycisku „Zamknij”, przyciski `.icon-btn`, `.btn.mini`, `.btn.ghost`, `.tab` mają min. 48 px, a kolory sklepu można nadpisać zmiennymi CSS `--card-soft`, `--tab-on` i `--tab-text`.
+- **Pozycja toasta**:
+  ```js
+  ui.toast('Zapisano');                      // domyślnie na dole (jak dotychczas)
+  ui.toast('Brak ruchów', { position: 'top' }); // lub ui.toast('Brak ruchów', 'top')
+  ```
+
+### Efekty (`game-kit/fx`)
+
+- `fx.flash(x, y, size, color, { shape: 'circle', delay: 0 })`: okrągła miękka poświata obok domyślnego zaokrąglonego kwadratu (zachowana pełna zgodność z wywołaniem `fx.flash(x, y, size, color, delay)`).
+- `fx.burst(x, y, color, size, { count, delay, power, maxSize = 16 })`: domyślny limit rozmiaru odłamka (`16` px) zapobiega ogromnym cząsteczkom przy dużych polach/kartach.
 
 ## Zgłaszanie błędów (e-mail)
 

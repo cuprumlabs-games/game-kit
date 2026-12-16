@@ -1,0 +1,33 @@
+# Changelog
+
+## 1.3.0 (2026-12-16)
+
+W pełni wstecznie zgodne wydanie zbierające wspólne usprawnienia zgłoszone przez gry:
+
+- **`src/rng.js` (`game-kit/rng` oraz eksport główny `game-kit`)**: deterministyczny generator `mulberry32(seed)`, funkcja haszująca `hashSeed(...parts)` (zgodna z Pourly/Wordrift/Pasjans), niemutujące `shuffle(arr, rnd)` oraz `pick(arr, rnd)`.
+- **`createUI` (`src/ui.js`)**:
+  - `ads` i `store` mogą być `null` (`showSettings` bezpiecznie pomija `ads.isMock`, `showShop` nie zakłada obecności `ads`/`store`).
+  - `showHome`: nowe opcje `showShop: false`, `playLabel` oraz `subline` (zastępuje linię „Rekord”).
+  - Sklep: `showShop({ tab })` otwiera wskazaną zakładkę; `ui.shop.addTab({ id, label, render })` pozwala dodawać własne zakładki (np. „Śruby” w Screwtopii).
+  - `toast(msg, position | { position })`: opcjonalna pozycja `'top'` / `'bottom'` (domyślnie `'bottom'` jak dotychczas).
+- **Wygląd i układ (`src/styles.css`)**:
+  - Przewijana zawartość sklepu (`.card.shop .shop-body`) z przyciskiem „Zamknij” zawsze na ekranie.
+  - Zmienne CSS sklepu `--card-soft`, `--tab-on`, `--tab-text` z domyślnymi wartościami równymi dotychczasowemu wyglądowi.
+  - Minimalny rozmiar dotyku 48 px dla `.icon-btn`, `.btn.mini`, `.btn.ghost`, `.tab`.
+- **Efekty (`src/fx.js`)**:
+  - `fx.flash(..., { shape: 'circle' })` dla okrągłej miękkiej poświaty (zachowany dotychczasowy parametr `delay`).
+  - Domyślny limit rozmiaru odłamków w `fx.burst()` (`maxSize = 16`).
+
+## 1.2.1 (2026-12-12)
+
+- Wstrzykiwanie `__APP_VERSION__` w `tools/build.js` oraz użycie jako domyślnej wersji w oknie zgłoszenia błędu (`ui.showBugReport`).
+
+## 1.2.0 (2026-12-08)
+
+- `game-kit/update` (`createUpdater`): okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*).
+- `ui.showBugReport`: formularz zgłoszenia błędu przez `mailto:` w ustawieniach.
+- `game-kit/telemetry` (`createTelemetry`): kolejka offline zdarzeń i błędów JS.
+
+## 1.0.0 (2026-11-29)
+
+- Pierwsze wydanie wspólnych modułów: `save`, `i18n`, `strings`, `ads`, `iap`, `ui`, `audio`, `fx`, `gfx`, `styles.css`, `tools/build.js`.
