@@ -8,7 +8,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
-| ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
+| ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
@@ -97,6 +97,47 @@ Od wersji `1.2.0` gracz może zaktualizować grę jednym dotknięciem bez szukan
   2. Wgraj do tej samej ścieżki testu zamkniętego nowy podpisany AAB z wyższym `versionCode` i poczekaj, aż aktualizacja będzie dostępna dla testerów.
   3. Uruchom wcześniej zainstalowaną wersję gry — po pojawieniu się ekranu startowego powinno wyświetlić się okno „Dostępna nowa wersja”.
   4. Zweryfikuj **„Później”** (brak ponownego okna przez 24 h) oraz **„Aktualizuj”** → **„Uruchom ponownie”** (pobranie w tle i restart do nowej wersji).
+
+## Samouczek z podświetleniem (`createCoachMark`, `showTutorial`)
+
+Od wersji `1.3.0` moduł `game-kit/ui` udostępnia wspólny samouczek z podświetleniem (coach mark) i przyciemnieniem z zaokrąglonym wycięciem:
+
+- **`createCoachMark({ root, i18n, skipLabel })`**:
+  - rysuje przyciemnienie z zaokrąglonym wycięciem (`rect` / `hole` z opcjonalnym `radius`) i opcjonalnym dodatkowym obrysem celu (`target`),
+  - blokuje dotyk poza wycięciem (delikatnie pulsuje podświetleniem przy błędnym dotknięciu), a dotyk w wycięciu przepuszcza bezpośrednio do gry,
+  - wyświetla animowaną dłoń SVG (`hand: 'tap' | { mode: 'tap', x, y } | { mode: 'drag', from, to } | false`), jednozdaniowy dymek (`role="dialog"`, `aria-live="polite"`) ustawiany w wolnym miejscu wokół celu, opcjonalny licznik kroków oraz przycisk **„Pomiń”** (`tutorial.skip`),
+  - aktualizuje położenie wycięcia i dymka przy przewijaniu lub zmianie układu przez `coach.updateRect(rect)` (albo bez argumentów przy `rect: () => ...`),
+  - szanuje `prefers-reduced-motion: reduce`.
+- **`showTutorial(steps, opts)`** (oraz **`ui.showTutorial(steps, opts)`**):
+  - obsługuje kroki z `waitFor: ({ next, skip, updateRect, signal }) => Promise` lub ręcznym `tutorial.next()` z gry,
+  - po ukończeniu albo kliknięciu **„Pomiń”** ustawia `save.data.tutorialDone = true` (domyślne pole z `KIT_DEFAULTS` w `game-kit/save`) i wywołuje `save.persist()`.
+
+```js
+import { createCoachMark, showTutorial } from 'game-kit/ui';
+
+if (!save.data.tutorialDone) {
+  const tour = ui.showTutorial([
+    {
+      rect: () => getRowRect(1),
+      hand: () => ({ mode: 'drag', from: cellCenter(0, 1), to: cellCenter(4, 1) }),
+      text: 'Przeciągnij palcem przez podświetlony wiersz.',
+      waitFor: ({ signal }) => waitForRowDone(signal)
+    },
+    {
+      rect: () => getToolButtonRect('x'),
+      target: () => getCellRect(1, 2),
+      text: 'Dotknij narzędzia X, aby oznaczyć puste pole.'
+      // przejście przez tour.next() wywołane z gry
+    }
+  ], {
+    onComplete: () => startNormalPlay(),
+    onSkip: () => startNormalPlay()
+  });
+
+  // przy przewijaniu planszy/kamery:
+  onScroll(() => tour.updateRect());
+}
+```
 
 ### Prywatne repo a GitHub Actions
 
