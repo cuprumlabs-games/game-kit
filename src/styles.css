@@ -153,6 +153,9 @@ select option { color: #000; }
 .gk-coach { position: fixed; inset: 0; z-index: 6; pointer-events: none; opacity: 0; transition: opacity .2s ease; }
 .gk-coach.in { opacity: 1; }
 .gk-coach.out { opacity: 0; }
+/* Fade-out must not swallow taps: masks and the bubble stop receiving pointer events as soon as hide() runs. */
+.gk-coach.out .gk-coach-mask,
+.gk-coach.out .gk-coach-bubble { pointer-events: none; }
 .gk-coach.no-anim .gk-coach-ring,
 .gk-coach.no-anim .gk-coach-bubble { transition: none; }
 
@@ -235,7 +238,7 @@ select option { color: #000; }
   margin-left: auto; font: inherit; font-size: 13px; font-weight: 800;
   color: var(--ink-soft, rgba(255, 255, 255, .68));
   background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .16);
-  border-radius: 999px; padding: 4px 12px; min-height: 32px; min-width: 60px;
+  border-radius: 999px; padding: 8px 14px; min-height: 44px; min-width: 64px;
 }
 .gk-coach-skip:active { transform: scale(.94); }
 .gk-coach-text { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; color: var(--ink, #fff); text-align: left; }

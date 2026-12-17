@@ -29,7 +29,7 @@ npm test
 ## Użycie w grze
 
 ```json
-"dependencies": { "game-kit": "https://github.com/cuprumlabs-games/game-kit/archive/ce90985b39a3a17b0b178bd3efcab4555e7fed2e.tar.gz" },
+"dependencies": { "game-kit": "https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz" },
 "devDependencies": { "esbuild": "^0.28.0" }
 ```
 
@@ -98,47 +98,6 @@ Od wersji `1.2.0` gracz może zaktualizować grę jednym dotknięciem bez szukan
   3. Uruchom wcześniej zainstalowaną wersję gry — po pojawieniu się ekranu startowego powinno wyświetlić się okno „Dostępna nowa wersja”.
   4. Zweryfikuj **„Później”** (brak ponownego okna przez 24 h) oraz **„Aktualizuj”** → **„Uruchom ponownie”** (pobranie w tle i restart do nowej wersji).
 
-## Samouczek z podświetleniem (`createCoachMark`, `showTutorial`)
-
-Od wersji `1.3.0` moduł `game-kit/ui` udostępnia wspólny samouczek z podświetleniem (coach mark) i przyciemnieniem z zaokrąglonym wycięciem:
-
-- **`createCoachMark({ root, i18n, skipLabel })`**:
-  - rysuje przyciemnienie z zaokrąglonym wycięciem (`rect` / `hole` z opcjonalnym `radius`) i opcjonalnym dodatkowym obrysem celu (`target`),
-  - blokuje dotyk poza wycięciem (delikatnie pulsuje podświetleniem przy błędnym dotknięciu), a dotyk w wycięciu przepuszcza bezpośrednio do gry,
-  - wyświetla animowaną dłoń SVG (`hand: 'tap' | { mode: 'tap', x, y } | { mode: 'drag', from, to } | false`), jednozdaniowy dymek (`role="dialog"`, `aria-live="polite"`) ustawiany w wolnym miejscu wokół celu, opcjonalny licznik kroków oraz przycisk **„Pomiń”** (`tutorial.skip`),
-  - aktualizuje położenie wycięcia i dymka przy przewijaniu lub zmianie układu przez `coach.updateRect(rect)` (albo bez argumentów przy `rect: () => ...`),
-  - szanuje `prefers-reduced-motion: reduce`.
-- **`showTutorial(steps, opts)`** (oraz **`ui.showTutorial(steps, opts)`**):
-  - obsługuje kroki z `waitFor: ({ next, skip, updateRect, signal }) => Promise` lub ręcznym `tutorial.next()` z gry,
-  - po ukończeniu albo kliknięciu **„Pomiń”** ustawia `save.data.tutorialDone = true` (domyślne pole z `KIT_DEFAULTS` w `game-kit/save`) i wywołuje `save.persist()`.
-
-```js
-import { createCoachMark, showTutorial } from 'game-kit/ui';
-
-if (!save.data.tutorialDone) {
-  const tour = ui.showTutorial([
-    {
-      rect: () => getRowRect(1),
-      hand: () => ({ mode: 'drag', from: cellCenter(0, 1), to: cellCenter(4, 1) }),
-      text: 'Przeciągnij palcem przez podświetlony wiersz.',
-      waitFor: ({ signal }) => waitForRowDone(signal)
-    },
-    {
-      rect: () => getToolButtonRect('x'),
-      target: () => getCellRect(1, 2),
-      text: 'Dotknij narzędzia X, aby oznaczyć puste pole.'
-      // przejście przez tour.next() wywołane z gry
-    }
-  ], {
-    onComplete: () => startNormalPlay(),
-    onSkip: () => startNormalPlay()
-  });
-
-  // przy przewijaniu planszy/kamery:
-  onScroll(() => tour.updateRect());
-}
-```
-
 ### Prywatne repo a GitHub Actions
 
 `game-kit` jest prywatny, więc `npm ci` w Actions innego repo nie pobierze go bez tokenu. Do wyboru:
@@ -175,6 +134,48 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
 
+## Samouczek z podświetleniem (`createCoachMark`, `showTutorial`)
+
+Od wersji `1.5.0` moduł `game-kit/ui` udostępnia wspólny samouczek z podświetleniem (coach mark) i przyciemnieniem z zaokrąglonym wycięciem:
+
+- **`createCoachMark({ root, i18n, skipLabel })`**:
+  - rysuje przyciemnienie z zaokrąglonym wycięciem (`rect` / `hole` z opcjonalnym `radius`) i opcjonalnym dodatkowym obrysem celu (`target`),
+  - blokuje dotyk poza wycięciem (delikatnie pulsuje podświetleniem przy błędnym dotknięciu), a dotyk w wycięciu przepuszcza bezpośrednio do gry,
+  - wyświetla animowaną dłoń SVG (`hand: 'tap' | { mode: 'tap', x, y } | { mode: 'drag', from, to } | false`), jednozdaniowy dymek (`role="dialog"`, `aria-live="polite"`) ustawiany w wolnym miejscu wokół celu, opcjonalny licznik kroków oraz przycisk **„Pomiń”** (`tutorial.skip`, który zawsze zamyka overlay, nawet bez `onSkip`),
+  - omija przeszkody z `avoidRects` (tablica lub funkcja zwracająca prostokąty `{ x, y, w, h }` albo `DOMRect`/`getBoundingClientRect()`), a dymek trzyma się w granicach `safeTop`/`safeBottom` (domyślnie 12 px) oraz `edge` i `gap` (domyślnie 12 i 14 px); automatyczne omijanie HUD/paska nie jest domyślne — trzeba przekazać `avoidRects` albo zwiększyć `safeTop`/`safeBottom`,
+  - aktualizuje położenie wycięcia i dymka przy przewijaniu lub zmianie układu przez `coach.updateRect(rect)` (albo bez argumentów przy `rect: () => ...`),
+  - szanuje `prefers-reduced-motion: reduce`.
+- **`showTutorial(steps, opts)`** (oraz **`ui.showTutorial(steps, opts)`**):
+  - obsługuje kroki z `waitFor: ({ next, skip, updateRect, signal }) => Promise` lub ręcznym `tutorial.next()` z gry,
+  - po ukończeniu albo kliknięciu **„Pomiń”** ustawia `save.data.tutorialDone = true` (domyślne pole z `KIT_DEFAULTS` w `game-kit/save`) i wywołuje `save.persist()`.
+
+```js
+import { createCoachMark, showTutorial } from 'game-kit/ui';
+
+if (!save.data.tutorialDone) {
+  const tour = ui.showTutorial([
+    {
+      rect: () => getRowRect(1),
+      hand: () => ({ mode: 'drag', from: cellCenter(0, 1), to: cellCenter(4, 1) }),
+      text: 'Przeciągnij palcem przez podświetlony wiersz.',
+      waitFor: ({ signal }) => waitForRowDone(signal)
+    },
+    {
+      rect: () => getToolButtonRect('x'),
+      target: () => getCellRect(1, 2),
+      text: 'Dotknij narzędzia X, aby oznaczyć puste pole.'
+      // przejście przez tour.next() wywołane z gry
+    }
+  ], {
+    onComplete: () => startNormalPlay(),
+    onSkip: () => startNormalPlay()
+  });
+
+  // przy przewijaniu planszy/kamery:
+  onScroll(() => tour.updateRect());
+}
+```
+
 ## CI Android (`templates/android.yml`)
 
 Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-artifact@v5`, ogranicza liczbę i czas przechowywania artefaktów (oszczędzając miesięczny limit 500 MB na GitHub Free) oraz nie psuje wyniku buildu przy przepełnieniu magazynu artefaktów.
@@ -201,6 +202,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają wersję przez konkretny commit w adresie `https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz` (obecnie `1.3.0`) i aktualizują ją świadomie.
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają wersję przez konkretny commit w adresie `https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz` (obecnie `1.5.0`) i aktualizują ją świadomie.
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

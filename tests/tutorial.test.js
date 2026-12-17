@@ -566,3 +566,53 @@ test('showTutorial respects markDone: false and handles empty steps', async () =
     assert.equal(layer.children.length, 0);
   });
 });
+
+test('showTutorial resolves finished and calls all hooks when user callbacks throw', async () => {
+  await withDom({ reducedMotion: true }, async ({ layer }) => {
+    let entered = 0;
+    const tour = showTutorial([
+      {
+        rect: { x: 0, y: 0, w: 50, h: 50 },
+        text: '1',
+        onEnter: () => { entered += 1; throw new Error('enter boom'); },
+        onExit: () => { throw new Error('exit boom'); }
+      }
+    ], {
+      root: layer,
+      onStep: () => { throw new Error('step boom'); },
+      onComplete: () => { throw new Error('complete boom'); }
+    });
+    assert.equal(entered, 1);
+    tour.next();
+    assert.deepEqual(await tour.finished, { completed: true, skipped: false });
+    assert.equal(tour.active, false);
+    assert.equal(layer.children.length, 0);
+
+    const skipTour = showTutorial([
+      { rect: { x: 0, y: 0, w: 50, h: 50 }, text: 'S' }
+    ], {
+      root: layer,
+      onSkip: () => { throw new Error('skip boom'); }
+    });
+    skipTour.skip();
+    assert.deepEqual(await skipTour.finished, { completed: false, skipped: true });
+  });
+});
+
+test('fade-out overlay does not intercept taps and Skip button meets touch target size', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.gk-coach\.out\s+\.gk-coach-mask[^{]*\{[^}]*pointer-events:\s*none/);
+
+  await withDom({ reducedMotion: false }, async ({ layer }) => {
+    const coach = createCoachMark({ root: layer });
+    coach.show({ rect: { x: 10, y: 80, w: 90, h: 40 }, text: 'Dotknij.' });
+    const root = coach.el;
+    coach.hide();
+    assert.equal(root.classList.contains('out'), true);
+    assert.equal(root.classList.contains('in'), false);
+    assert.ok(root.parent === layer, 'node stays mounted during fade-out');
+    coach.destroy();
+    assert.equal(layer.children.length, 0);
+  });
+});

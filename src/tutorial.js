@@ -203,6 +203,13 @@ function evalMaybe(fnOrVal, ctx) {
   return typeof fnOrVal === 'function' ? fnOrVal(ctx) : fnOrVal;
 }
 
+function safeCall(fn, ...args) {
+  if (typeof fn !== 'function') return;
+  try {
+    fn(...args);
+  } catch { /* ignore user callback errors so the tutorial never hangs */ }
+}
+
 /**
  * Create a reusable spotlight coach-mark overlay inside `root` (defaults to `document.body`).
  * Accepts either `createCoachMark({ root, i18n, t, skipLabel, ... })` or `createCoachMark(rootElement)`.
@@ -682,7 +689,7 @@ export function showTutorial(steps = [], options = {}) {
 
   if (stepList.length === 0) {
     if (markDone) markSaveDone(save);
-    onComplete?.();
+    safeCall(onComplete);
     resolveFinished({ completed: true, skipped: false });
     return {
       get active() { return false; },
@@ -739,8 +746,7 @@ export function showTutorial(steps = [], options = {}) {
     index = -1;
     coach.hide();
     if (markDone && (completed || skipped)) markSaveDone(save);
-    if (skipped) onSkip?.();
-    else if (completed) onComplete?.();
+    safeCall(skipped ? onSkip : completed ? onComplete : null);
     resolveFinished({ completed, skipped });
     return true;
   }
@@ -784,8 +790,8 @@ export function showTutorial(steps = [], options = {}) {
     });
 
     entered = true;
-    onStep?.(step, index);
-    step.onEnter?.(ctx);
+    safeCall(onStep, step, index);
+    safeCall(step.onEnter, ctx);
 
     if (active && runToken === myToken && step.waitFor) {
       let pending;
