@@ -1,14 +1,14 @@
 # Changelog
 
-## 1.3.0 (2026-12-16)
+## 1.4.0 (2026-12-17)
 
 W pełni wstecznie zgodne wydanie zbierające wspólne usprawnienia zgłoszone przez gry:
 
-- **`src/rng.js` (`game-kit/rng` oraz eksport główny `game-kit`)**: deterministyczny generator `mulberry32(seed)`, niemutujące `shuffle(arr, rnd)` oraz `pick(arr, rnd)` (zgodne z Pourly/Wordrift/Pasjans), a także `hashSeed(...parts)` (FNV-1a z separatorem `0x2c`, zgodny z Pourly; Wordrift używa osobnego wariantu `h ^= 0x9e3779b9` bez końcowego mnożenia).
+- **`src/rng.js` (`game-kit/rng` oraz eksport główny `game-kit`)**: deterministyczny generator `mulberry32(seed)`, niemutujące `shuffle(arr, rnd)` oraz `pick(arr, rnd)` (zgodne z Pourly/Wordrift/Pasjans), a także `hashSeed(...parts)` (FNV-1a z separatorem `0x2c`, zgodny z Pourly) oraz `hashSeedXor(...parts)` (FNV-1a z `h ^= 0x9e3779b9` po każdym argumencie i bez mnożenia, zgodny 1:1 z Wordrift — migracja nie zmienia ziaren).
 - **`createUI` (`src/ui.js`)**:
   - `ads` i `store` mogą być `null` (`showSettings` bezpiecznie pomija `ads.isMock`, `showShop` nie zakłada obecności `ads`/`store`).
   - `showHome`: nowe opcje `showShop: false`, `playLabel` oraz `subline` (zastępuje linię „Rekord”).
-  - Sklep: `showShop({ tab })` otwiera wskazaną zakładkę; `ui.shop.addTab({ id, label, render })` pozwala dodawać własne zakładki (np. „Śruby” w Screwtopii).
+  - Sklep: `showShop({ tab })` otwiera wskazaną zakładkę; `ui.shop.addTab({ id, label, render })` pozwala dodawać własne zakładki (np. „Śruby” w Screwtopii). `close` przekazywany do `render` wywołuje też `onClose`; przy braku zakładek sklep pokazuje komunikat `shop.empty`.
   - `toast(msg, position | { position })`: opcjonalna pozycja `'top'` / `'bottom'` (domyślnie `'bottom'` jak dotychczas).
 - **Wygląd i układ (`src/styles.css`)**:
   - Przewijana zawartość sklepu (`.card.shop .shop-body`) z przyciskiem „Zamknij” zawsze na ekranie.

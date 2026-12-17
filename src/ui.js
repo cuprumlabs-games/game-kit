@@ -442,6 +442,7 @@ export function createUI({
     let tab = initialList.some((tb) => tb.id === initialTab) ? initialTab : initialList[0]?.id;
 
     let close = () => {};
+    const closeShop = () => { close(); onClose?.(); };
     const render = () => {
       coinsEl.innerHTML = `<span class="coin"></span>${fmt(d().coins)}`;
       const list = getTabs();
@@ -454,17 +455,17 @@ export function createUI({
         }, label);
       }));
       const active = list.find((tb) => tb.id === tab);
-      const out = active ? active.render({ render, close, refresh, toast, h, save, i18n }) : null;
+      const out = active ? active.render({ render, close: closeShop, refresh, toast, h, save, i18n }) : null;
       if (Array.isArray(out)) body.replaceChildren(...out.filter((x) => x != null && x !== false));
       else if (out != null && out !== false) body.replaceChildren(out);
-      else body.replaceChildren();
+      else body.replaceChildren(...(active ? [] : [h('p', { class: 'note' }, t('shop.empty'))]));
       refresh();
     };
 
     close = overlay([
       h('div', { class: 'card-head' }, h('h2', {}, t('shop.title')), coinsEl),
       tabs, body,
-      h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
+      h('button', { class: 'btn primary', onclick: closeShop }, t('common.close'))
     ], { cls: 'shop', dismiss: () => onClose?.() });
     render();
     return close;

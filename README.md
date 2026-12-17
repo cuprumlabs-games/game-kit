@@ -13,7 +13,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
-| rng | `game-kit/rng` | deterministyczny PRNG: `mulberry32`, `hashSeed`, `shuffle`, `pick` (również z `game-kit`) |
+| rng | `game-kit/rng` | deterministyczny PRNG: `mulberry32`, `hashSeed` (Pourly), `hashSeedXor` (Wordrift), `shuffle`, `pick` (również z `game-kit`) |
 | telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
@@ -57,15 +57,16 @@ const updater = createUpdater({ ui, i18n, save });
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
 
-## Nowości w 1.3.0
+## Nowości w 1.4.0
 
 ### Deterministyczny RNG (`game-kit/rng`)
 
 ```js
-import { mulberry32, hashSeed, shuffle, pick } from 'game-kit/rng';
-// albo: import { mulberry32, hashSeed, shuffle, pick } from 'game-kit';
+import { mulberry32, hashSeed, hashSeedXor, shuffle, pick } from 'game-kit/rng';
+// albo: import { mulberry32, hashSeed, hashSeedXor, shuffle, pick } from 'game-kit';
 
-const seed = hashSeed('pourly', 1, 5);   // FNV-1a (0x2c) zgodny z Pourly
+const seed = hashSeed('pourly', 1, 5);            // FNV-1a (0x2c) zgodny z Pourly
+const wordriftSeed = hashSeedXor(1, 42);          // FNV-1a (^ 0x9e3779b9) zgodny 1:1 z Wordrift
 const rnd = mulberry32(seed);           // mulberry32/shuffle/pick zgodne z Pourly/Wordrift/Pasjans
 const deck = shuffle([1, 2, 3, 4, 5], rnd); // nowa tablica, nie mutuje wejścia
 const bonus = pick(['undo', 'hint', 'coin'], rnd);

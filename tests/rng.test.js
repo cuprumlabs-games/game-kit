@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mulberry32, hashSeed, shuffle, pick } from '../src/rng.js';
+import { mulberry32, hashSeed, hashSeedXor, shuffle, pick } from '../src/rng.js';
 import * as indexExports from '../src/index.js';
 import * as pkgRoot from 'game-kit';
 import * as pkgRng from 'game-kit/rng';
@@ -45,6 +45,43 @@ test('hashSeed produces deterministic 32-bit unsigned ints matching Pourly', () 
   assert.equal(h >>> 0, h);
 });
 
+test('hashSeedXor produces deterministic 32-bit unsigned ints matching Wordrift', () => {
+  // Golden values computed with Wordrift src/core/rng.js hashSeed(...parts)
+  assert.equal(hashSeedXor('daily', '2026-12-16'), 3090700520);
+  assert.equal(hashSeedXor(1, 42), 1442239066);
+  assert.equal(hashSeedXor('pourly', 1, 5), 2242180205);
+  assert.equal(hashSeedXor('pourly-daily', 1, '2026-12-16'), 3821767762);
+  assert.equal(hashSeedXor(3105062928, 'hidden'), 359779727);
+  assert.equal(hashSeedXor('daily-2026-12-16'), 2746013374);
+  assert.notEqual(hashSeedXor('a', 'b'), hashSeedXor('ab'));
+  const h = hashSeedXor('test', 123);
+  assert.equal(h >>> 0, h);
+});
+
+test('hashSeed and hashSeedXor stay parity-locked with Pourly and Wordrift golden values', () => {
+  // Pourly src/core/rng.js hashSeed(...parts)
+  const pourly = [
+    [['daily', '2026-12-16'], 702539652],
+    [[1, 42], 2032034],
+    [['pourly', 1, 5], 3105062928],
+    [['pourly-daily', 1, '2026-12-16'], 955669933],
+    [[3105062928, 'hidden'], 3674008011],
+    [['daily-2026-12-16'], 655671473]
+  ];
+  for (const [args, expected] of pourly) assert.equal(hashSeed(...args), expected);
+
+  // Wordrift src/core/rng.js hashSeed(...parts)
+  const wordrift = [
+    [['daily', '2026-12-16'], 3090700520],
+    [[1, 42], 1442239066],
+    [['pourly', 1, 5], 2242180205],
+    [['pourly-daily', 1, '2026-12-16'], 3821767762],
+    [[3105062928, 'hidden'], 359779727],
+    [['daily-2026-12-16'], 2746013374]
+  ];
+  for (const [args, expected] of wordrift) assert.equal(hashSeedXor(...args), expected);
+});
+
 test('shuffle and pick match Pourly/Wordrift/Pasjans golden outputs without mutating input', () => {
   const input = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   const snapshot = input.slice();
@@ -75,6 +112,7 @@ test('rng functions are exported from src/index.js, package root, and game-kit/r
   for (const mod of [indexExports, pkgRoot, pkgRng]) {
     assert.equal(mod.mulberry32, mulberry32);
     assert.equal(mod.hashSeed, hashSeed);
+    assert.equal(mod.hashSeedXor, hashSeedXor);
     assert.equal(mod.shuffle, shuffle);
     assert.equal(mod.pick, pick);
   }

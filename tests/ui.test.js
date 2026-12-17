@@ -265,6 +265,30 @@ test('showShop({ tab }) opens requested tab and shop.addTab registers custom tab
   assert.throws(() => ui.shop.addTab({ id: 'store', label: 'Y', render: () => null }), /reserved/);
 }));
 
+test('custom shop tab close wrapper triggers onClose and empty shop shows a readable note', () => withDom(({ findAll, layer }) => {
+  const { save, i18n } = makeSetup();
+  const ui = createUI({ save, i18n, ads: null, store: null, themes: [], autoCheck: false });
+  ui.initLayer(layer);
+
+  let closed = 0;
+  let customClose = null;
+  ui.shop.addTab({
+    id: 'screws',
+    label: 'Śruby',
+    render: ({ close, h }) => { customClose = close; return h('div', { class: 'screw-list' }, 'OK'); }
+  });
+  ui.showShop({ tab: 'screws', onClose: () => { closed++; } });
+  assert.equal(typeof customClose, 'function');
+  customClose();
+  assert.equal(closed, 1);
+
+  const empty = createUI({ save, i18n, ads: null, store: null, themes: [], autoCheck: false });
+  layer.replaceChildren();
+  empty.initLayer(layer);
+  empty.showShop({ onClose: () => {} });
+  assert.equal(findAll(layer, (el) => el.classList.contains('note')).length, 1);
+}));
+
 test('toast supports position option (top / bottom, defaults to bottom)', () => withDom(({ doc, layer }) => {
   const { save, i18n } = makeSetup();
   const ui = createUI({ save, i18n, ads: null, store: null, autoCheck: false });
