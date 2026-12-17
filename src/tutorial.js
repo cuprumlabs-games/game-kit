@@ -137,7 +137,8 @@ export function computeBubblePosition({
   const minX = edge;
   const maxX = Math.max(minX, vw - edge - bw);
 
-  if (!hole || hole.w <= 0 || hole.h <= 0) {
+  const h0 = normalizeRect(hole);
+  if (!h0 || h0.w <= 0 || h0.h <= 0) {
     return {
       x: Math.round(clamp((vw - bw) / 2, minX, maxX)),
       y: Math.round(clamp((vh - bh) / 2, minY, maxY)),
@@ -145,10 +146,10 @@ export function computeBubblePosition({
     };
   }
 
-  const hx = clamp(hole.x, 0, vw);
-  const hy = clamp(hole.y, 0, vh);
-  const hr = clamp(hole.x + Math.max(0, hole.w), 0, vw);
-  const hb = clamp(hole.y + Math.max(0, hole.h), 0, vh);
+  const hx = clamp(h0.x, 0, vw);
+  const hy = clamp(h0.y, 0, vh);
+  const hr = clamp(h0.x + Math.max(0, h0.w), 0, vw);
+  const hb = clamp(h0.y + Math.max(0, h0.h), 0, vh);
   const cx = (hx + hr) / 2;
   const cy = (hy + hb) / 2;
 
@@ -159,7 +160,10 @@ export function computeBubblePosition({
     { placement: 'left', x: hx - gap - bw, y: clamp(cy - bh / 2, minY, maxY), fits: hx - gap - bw >= minX }
   ];
 
-  const obstacles = [{ x: hx, y: hy, w: hr - hx, h: hb - hy }, ...avoidRects.filter(Boolean)];
+  const obstacles = [
+    { x: hx, y: hy, w: hr - hx, h: hb - hy },
+    ...avoidRects.map(normalizeRect).filter(Boolean)
+  ];
   const scored = rawCandidates.map((cand) => {
     const x = clamp(cand.x, minX, maxX);
     const y = clamp(cand.y, minY, maxY);
@@ -192,6 +196,8 @@ function normalizeRect(r) {
     radius: r.radius
   };
 }
+
+let coachTextIdCounter = 0;
 
 function evalMaybe(fnOrVal, ctx) {
   return typeof fnOrVal === 'function' ? fnOrVal(ctx) : fnOrVal;
@@ -231,7 +237,6 @@ export function createCoachMark(options = {}) {
   let hidingNode = null;
   let lastLayoutKey = '';
   let listening = false;
-  let textCounter = 0;
 
   function resolveRoot() {
     return opts.root || globalThis.document?.body || null;
@@ -320,13 +325,17 @@ export function createCoachMark(options = {}) {
       type: 'button',
       onclick: (e) => {
         e?.stopPropagation?.();
+        const shownSpec = currentSpec;
         const cb = onSkipCb || opts.onSkip;
         cb?.();
+        // Standalone coach mark (or a callback that does not hide): close itself so
+        // the overlay never stays stuck on screen.
+        if (rootEl && currentSpec === shownSpec) hide();
       }
     });
     headEl = createNode(doc, 'div', { class: 'gk-coach-head' }, stepEl, skipBtn);
-    textCounter += 1;
-    const textId = `gk-coach-text-${textCounter}`;
+    coachTextIdCounter += 1;
+    const textId = `gk-coach-text-${coachTextIdCounter}`;
     textEl = createNode(doc, 'p', { class: 'gk-coach-text', id: textId });
     bubbleEl = createNode(
       doc,
@@ -446,7 +455,8 @@ export function createCoachMark(options = {}) {
     } : null;
 
     const target = spec.target;
-    const avoid = evalMaybe(currentSpec.avoidRects) || [];
+    const rawAvoid = evalMaybe(currentSpec.avoidRects);
+    const avoid = (Array.isArray(rawAvoid) ? rawAvoid : []).map(normalizeRect).filter(Boolean);
     const key = JSON.stringify([hole, target, spec.hand, avoid, vw, vh]);
     if (key === lastLayoutKey) return;
     lastLayoutKey = key;
@@ -706,8 +716,11 @@ export function showTutorial(steps = [], options = {}) {
   let active = true;
   let runToken = 0;
   let stepAbort = null;
+  let entered = false;
 
   function cleanupStep() {
+    if (!entered) return;
+    entered = false;
     const prev = stepList[index];
     if (stepAbort) {
       stepAbort.abort();
@@ -770,6 +783,7 @@ export function showTutorial(steps = [], options = {}) {
       onSkip: () => skip()
     });
 
+    entered = true;
     onStep?.(step, index);
     step.onEnter?.(ctx);
 

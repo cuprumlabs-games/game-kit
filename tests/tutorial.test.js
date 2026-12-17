@@ -440,6 +440,113 @@ test('showTutorial Skip button sets tutorialDone and aborts active step', async 
   });
 });
 
+test('computeBubblePosition accepts DOMRect-like objects (width/height) in hole and avoidRects', () => {
+  const hole = { x: 40, y: 180, width: 120, height: 60 };
+  const plain = computeBubblePosition({
+    hole,
+    viewportWidth: 360,
+    viewportHeight: 640,
+    avoidRects: [{ x: 0, y: 250, w: 360, h: 130 }]
+  });
+  const domRect = computeBubblePosition({
+    hole,
+    viewportWidth: 360,
+    viewportHeight: 640,
+    avoidRects: [{ left: 0, top: 250, width: 360, height: 130 }]
+  });
+  assert.equal(plain.placement, 'above');
+  assert.deepEqual(domRect, plain);
+});
+
+test('standalone createCoachMark Skip button hides the overlay even without onSkip', async () => {
+  await withDom({ reducedMotion: true, lang: 'pl' }, async ({ findAll, layer }) => {
+    const coach = createCoachMark({ root: layer });
+    coach.show({ rect: { x: 10, y: 80, w: 90, h: 40 }, text: 'Dotknij tutaj.' });
+    const skipBtn = findAll(layer, (el) => el.classList.contains('gk-coach-skip'))[0];
+    assert.equal(skipBtn.textContent, 'Pomiń');
+    skipBtn.click();
+    assert.equal(coach.el, null);
+    assert.equal(layer.children.length, 0);
+
+    // Callback that does not hide the overlay: overlay still closes itself.
+    let called = 0;
+    coach.show({
+      rect: { x: 10, y: 80, w: 90, h: 40 },
+      text: 'Jeszcze raz.',
+      onSkip: () => { called += 1; }
+    });
+    const skipBtn2 = findAll(layer, (el) => el.classList.contains('gk-coach-skip'))[0];
+    skipBtn2.click();
+    assert.equal(called, 1);
+    assert.equal(coach.el, null);
+    assert.equal(layer.children.length, 0);
+  });
+});
+
+test('two concurrent coach marks use distinct text ids for aria-describedby', async () => {
+  await withDom({ reducedMotion: true }, async ({ findAll, layer }) => {
+    const body = globalThis.document.body;
+    const a = createCoachMark({ root: layer });
+    const b = createCoachMark({ root: body });
+    a.show({ rect: { x: 10, y: 10, w: 50, h: 50 }, text: 'A' });
+    b.show({ rect: { x: 10, y: 10, w: 50, h: 50 }, text: 'B' });
+    const idOf = (root) => {
+      const text = findAll(root, (el) => el.classList.contains('gk-coach-text'))[0];
+      const bubble = findAll(root, (el) => el.classList.contains('gk-coach-bubble'))[0];
+      return [text.getAttribute('id'), bubble.getAttribute('aria-describedby')];
+    };
+    const [idA, descA] = idOf(a.el);
+    const [idB, descB] = idOf(b.el);
+    assert.ok(idA && idB);
+    assert.notEqual(idA, idB);
+    assert.equal(descA, idA);
+    assert.equal(descB, idB);
+    a.hide({ immediate: true });
+    b.hide({ immediate: true });
+  });
+});
+
+test('showTutorial calls each step onExit exactly once, including the last step', async () => {
+  await withDom({ reducedMotion: true }, async ({ layer }) => {
+    // Complete last step via next()
+    const exitsNext = [];
+    const tourNext = showTutorial([
+      { rect: { x: 0, y: 0, w: 50, h: 50 }, text: '1', onExit: () => exitsNext.push(0) },
+      { rect: { x: 0, y: 80, w: 50, h: 50 }, text: '2', onExit: () => exitsNext.push(1) }
+    ], { root: layer });
+    tourNext.next();
+    tourNext.next();
+    await tourNext.finished;
+    assert.deepEqual(exitsNext, [0, 1]);
+
+    // Complete last step via resolved waitFor
+    const exitsWait = [];
+    let resolveLast;
+    const tourWait = showTutorial([
+      { rect: { x: 0, y: 0, w: 50, h: 50 }, text: 'A', onExit: () => exitsWait.push(0) },
+      {
+        rect: { x: 0, y: 80, w: 50, h: 50 },
+        text: 'B',
+        onExit: () => exitsWait.push(1),
+        waitFor: () => new Promise((r) => { resolveLast = r; })
+      }
+    ], { root: layer });
+    tourWait.next();
+    resolveLast();
+    await tourWait.finished;
+    assert.deepEqual(exitsWait, [0, 1]);
+
+    // Skip also exits the active step once
+    const exitsSkip = [];
+    const tourSkip = showTutorial([
+      { rect: { x: 0, y: 0, w: 50, h: 50 }, text: 'S', onExit: () => exitsSkip.push(0) }
+    ], { root: layer });
+    tourSkip.skip();
+    await tourSkip.finished;
+    assert.deepEqual(exitsSkip, [0]);
+  });
+});
+
 test('showTutorial respects markDone: false and handles empty steps', async () => {
   await withDom({ reducedMotion: true }, async ({ layer }) => {
     const save = createSave({ key: 'replay.v1', storage: mem() });

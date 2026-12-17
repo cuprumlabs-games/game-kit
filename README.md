@@ -29,7 +29,7 @@ npm test
 ## Użycie w grze
 
 ```json
-"dependencies": { "game-kit": "github:cuprumlabs-games/game-kit#v1.1.0" },
+"dependencies": { "game-kit": "https://github.com/cuprumlabs-games/game-kit/archive/ce90985b39a3a17b0b178bd3efcab4555e7fed2e.tar.gz" },
 "devDependencies": { "esbuild": "^0.28.0" }
 ```
 
@@ -201,6 +201,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają wersję (`#v1.0.0`) i aktualizują ją świadomie.
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają wersję przez konkretny commit w adresie `https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz` (obecnie `1.3.0`) i aktualizują ją świadomie.
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.
