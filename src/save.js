@@ -18,6 +18,7 @@ const KIT_DEFAULTS = () => ({
   lastDaily: '',
   lastInterstitial: 0,
   updateDismissed: null,
+  tutorialDone: false,
   settings: { sound: true, haptics: true, lang: null }
 });
 
