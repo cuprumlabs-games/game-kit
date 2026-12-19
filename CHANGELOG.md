@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.0 (2026-12-19)
+- `game-kit/ui`: wspólny samouczek z podświetleniem: `createCoachMark()` i `showTutorial(steps)` (wycięcie z `updateRect`, blokada dotyku poza celem, dłoń SVG, dymek omijający `avoidRects`, „Pomiń” zawsze zamyka), `ui.createCoachMark` / `ui.showTutorial`, flaga `tutorialDone` w `KIT_DEFAULTS`.
+
 ## 1.4.0 (2026-12-17)
 
 W pełni wstecznie zgodne wydanie zbierające wspólne usprawnienia zgłoszone przez gry:

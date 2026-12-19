@@ -10,6 +10,9 @@
  */
 
 import { createUpdater } from './update.js';
+import { createCoachMark, showTutorial } from './tutorial.js';
+
+export { createCoachMark, showTutorial };
 
 export const DEFAULT_SUPPORT_EMAIL = 'games@cuprumlabs.pl';
 export const MAX_MAILTO_LENGTH = 1800;
@@ -548,6 +551,13 @@ export function createUI({
 
   const api = {
     h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, shop,
+    createCoachMark(opts = {}) {
+      const normalized = opts?.nodeType ? { root: opts } : (opts || {});
+      return createCoachMark({ root: layer || globalThis.document?.body, i18n, t, ...normalized });
+    },
+    showTutorial(steps, opts = {}) {
+      return showTutorial(steps, { root: layer || globalThis.document?.body, save, i18n, t, ...opts });
+    },
     initLayer(root) { layer = root; }
   };
   Object.defineProperty(api, Symbol.for('game-kit.updater'), {

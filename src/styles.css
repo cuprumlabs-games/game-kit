@@ -154,4 +154,119 @@ select option { color: #000; }
 .ad-mock button { min-width: 200px; height: 52px; border-radius: 16px; background: #fff; color: #000; font-weight: 800; font-size: 18px; }
 .ad-mock button:disabled { opacity: .5; }
 
+/* ------------------------------------------------------------- coach mark / tutorial */
+.gk-coach { position: fixed; inset: 0; z-index: 6; pointer-events: none; opacity: 0; transition: opacity .2s ease; }
+.gk-coach.in { opacity: 1; }
+.gk-coach.out { opacity: 0; }
+/* Fade-out must not swallow taps: masks and the bubble stop receiving pointer events as soon as hide() runs. */
+.gk-coach.out .gk-coach-mask,
+.gk-coach.out .gk-coach-bubble { pointer-events: none; }
+.gk-coach.no-anim .gk-coach-ring,
+.gk-coach.no-anim .gk-coach-bubble { transition: none; }
+
+.gk-coach-backdrop { position: fixed; inset: 0; pointer-events: none; background: rgba(8, 4, 24, .66); }
+.gk-coach-mask { position: fixed; pointer-events: auto; background: transparent; touch-action: none; }
+
+.gk-coach-ring {
+  position: fixed; pointer-events: none; border-radius: 16px;
+  border: 2.5px solid var(--accent, #ffd23f);
+  box-shadow: 0 0 0 9999px rgba(8, 4, 24, .66), 0 0 22px rgba(255, 210, 63, .65);
+  animation: gk-coach-pulse 1.4s ease-in-out infinite;
+  transition: left .22s ease, top .22s ease, width .22s ease, height .22s ease, border-radius .22s ease;
+}
+.gk-coach.nudge .gk-coach-ring { animation: gk-coach-pulse 1.4s ease-in-out infinite, gk-coach-nudge .35s ease-out; }
+@keyframes gk-coach-pulse { 50% { box-shadow: 0 0 0 9999px rgba(8, 4, 24, .66), 0 0 32px rgba(255, 210, 63, .95); } }
+@keyframes gk-coach-nudge { 40% { transform: scale(1.05); } 100% { transform: scale(1); } }
+
+.gk-coach-target {
+  position: fixed; pointer-events: none; border-radius: 12px;
+  border: 2.5px dashed var(--accent, #ffd23f);
+  box-shadow: 0 0 12px rgba(255, 210, 63, .45);
+  animation: gk-coach-target-pulse 1.3s ease-in-out infinite;
+}
+@keyframes gk-coach-target-pulse { 50% { opacity: .65; transform: scale(.97); } }
+
+.gk-coach-hand {
+  position: fixed; pointer-events: none; z-index: 2;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .55));
+  transform-origin: 13px 3px; will-change: transform, opacity;
+}
+.gk-coach-hand.tap { animation: gk-hand-tap 1.1s ease-in-out infinite; }
+@keyframes gk-hand-tap {
+  0%, 100% { transform: translate(4px, 8px) scale(1); }
+  45% { transform: translate(0, 0) scale(.9); }
+}
+.gk-coach-hand.drag { animation: gk-hand-drag 1.75s ease-in-out infinite; }
+@keyframes gk-hand-drag {
+  0% { opacity: 0; transform: translate(0, 6px) scale(1.05); }
+  15% { opacity: 1; transform: translate(0, 0) scale(.92); }
+  75% { opacity: 1; transform: translate(var(--dx, 80px), var(--dy, 0px)) scale(.92); }
+  92% { opacity: 0; transform: translate(var(--dx, 80px), var(--dy, 0px)) scale(1.04); }
+  100% { opacity: 0; transform: translate(0, 6px) scale(1.05); }
+}
+
+.gk-coach-ripple {
+  position: absolute; left: 1px; top: -9px; width: 24px; height: 24px;
+  border-radius: 50%; border: 3px solid var(--accent, #ffd23f); opacity: 0;
+  animation: gk-coach-ripple 1.1s ease-out infinite;
+}
+.gk-coach-hand.drag .gk-coach-ripple { display: none; }
+@keyframes gk-coach-ripple {
+  0%, 35% { transform: scale(.3); opacity: 0; }
+  50% { opacity: .95; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+.gk-coach-bubble {
+  position: fixed; pointer-events: auto; z-index: 3;
+  width: min(340px, calc(100vw - 24px));
+  padding: 12px 14px 13px; border-radius: 20px;
+  background: linear-gradient(170deg, rgba(60, 40, 130, .96), rgba(26, 16, 64, .98));
+  border: 1.5px solid rgba(255, 210, 63, .55);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .14);
+  color: var(--ink, #fff);
+  transition: left .22s ease, top .22s ease;
+}
+.gk-coach-bubble.pop { animation: gk-coach-pop .24s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes gk-coach-pop {
+  from { transform: translateY(6px) scale(.96); opacity: .7; }
+  to { transform: none; opacity: 1; }
+}
+
+.gk-coach-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.gk-coach-step {
+  font-size: 12px; font-weight: 800; letter-spacing: .04em;
+  padding: 2px 9px; border-radius: 999px;
+  background: rgba(255, 210, 63, .18); color: var(--accent, #ffd23f);
+}
+.gk-coach-skip {
+  margin-left: auto; font: inherit; font-size: 13px; font-weight: 800;
+  color: var(--ink-soft, rgba(255, 255, 255, .68));
+  background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 999px; padding: 8px 14px; min-height: 44px; min-width: 64px;
+}
+.gk-coach-skip:active { transform: scale(.94); }
+.gk-coach-text { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; color: var(--ink, #fff); text-align: left; }
+
+.gk-coach.reduced-motion,
+.gk-coach.reduced-motion .gk-coach-ring,
+.gk-coach.reduced-motion .gk-coach-target,
+.gk-coach.reduced-motion .gk-coach-hand,
+.gk-coach.reduced-motion .gk-coach-ripple,
+.gk-coach.reduced-motion .gk-coach-bubble {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gk-coach,
+  .gk-coach-ring,
+  .gk-coach-target,
+  .gk-coach-hand,
+  .gk-coach-ripple,
+  .gk-coach-bubble {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 #splash { position: fixed; inset: 0; background: #0d0a24; z-index: 30; }
