@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-12-22)
+- `game-kit/review` (`createReview`): prośba o ocenę systemowym oknem Google Play In-App Review (`@capacitor-community/in-app-review`) po pozytywnym momencie: progi `minDays: 3`, `minMoments: 5`, `intervalDays: 30`, `maxAsks: 3`, blokada w trakcie rozgrywki i przy otwartym oknie game-kit; web/brak wtyczki/offline = no-op. Stan w `save.data.review` (nowe pole w `KIT_DEFAULTS`). Zgłoszenie #7 zakładało `1.3.0`, numer był już zajęty.
+- `createUI`: `ui.isBusy()`, `ui.openStorePage()`, eksport `buildStoreUrls(appId)`, wiersz „Oceń grę” w ustawieniach przy `game.appId` (`market://` z fallbackiem na `https://play.google.com`), opcja `rate: false`.
+- Teksty PL/EN: `settings.rate`, `review.rate` (etykieta dostępności przycisku).
+
 ## 1.5.0 (2026-12-19)
 - `game-kit/ui`: wspólny samouczek z podświetleniem: `createCoachMark()` i `showTutorial(steps)` (wycięcie z `updateRect`, blokada dotyku poza celem, dłoń SVG, dymek omijający `avoidRects`, „Pomiń” zawsze zamyka), `ui.createCoachMark` / `ui.showTutorial`, flaga `tutorialDone` w `KIT_DEFAULTS`.
 

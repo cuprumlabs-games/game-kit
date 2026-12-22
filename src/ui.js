@@ -1,7 +1,7 @@
 /**
  * DOM overlays shared by every game: HUD, home, pause, game over, shop, settings, bug report.
  *
- *   const ui = createUI({ save, i18n, ads, store, sound, themes, renderThemePreview, game: { name, version, context } });
+ *   const ui = createUI({ save, i18n, ads, store, sound, themes, renderThemePreview, game: { name, version, context, appId } });
  *   ui.initLayer(document.getElementById('layer'));
  *   const hud = ui.createHud(document.getElementById('ui'), { onPause, onCoins });
  *
@@ -183,6 +183,16 @@ export function buildBugReportMailto({
   return `${prefix}${encodeURIComponent(body)}`;
 }
 
+/** Play Store URLs for appId (market:// for the Play app, https fallback) or null for an invalid id. */
+export function buildStoreUrls(appId) {
+  const id = String(appId || '').trim();
+  if (!/^[A-Za-z][\w]*(\.[A-Za-z_][\w]*)+$/.test(id)) return null;
+  return {
+    market: `market://details?id=${id}`,
+    web: `https://play.google.com/store/apps/details?id=${id}`
+  };
+}
+
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -210,6 +220,7 @@ export function createUI({
   bugReport = true,
   autoCheck = true,
   updater = null,
+  rate = true,
   openUrl
 }) {
   const { t } = i18n;
@@ -219,6 +230,9 @@ export function createUI({
   let autoChecked = false;
   let boundUpdater = updater;
   const customTabs = [];
+  let openOverlays = 0;
+  const coachMarks = new Set();
+  const tutorials = new Set();
 
   const shop = {
     addTab({ id, label, render }) {
@@ -247,8 +261,13 @@ export function createUI({
     const el = h('div', { class: 'overlay' }, card);
     if (dismiss) el.addEventListener('pointerdown', (e) => { if (e.target === el) { close(); dismiss(); } });
     layer.append(el);
+    openOverlays += 1;
+    let closed = false;
     requestAnimationFrame(() => el.classList.add('in'));
     function close() {
+      if (closed) return;
+      closed = true;
+      openOverlays = Math.max(0, openOverlays - 1);
       el.classList.remove('in');
       el.classList.add('out');
       setTimeout(() => el.remove(), 260);
@@ -488,6 +507,32 @@ export function createUI({
     else if (globalThis.location) globalThis.location.href = url;
   }
 
+  /** Opens the game's Play Store page: market:// first, https://play.google.com fallback. */
+  async function openStorePage(appId = game?.appId) {
+    const urls = buildStoreUrls(appId);
+    if (!urls) return false;
+    if (openUrl) { openUrl(urls.market); return true; }
+    const opener = globalThis.Capacitor?.Plugins?.AppLauncher?.openUrl
+      || globalThis.Capacitor?.Plugins?.App?.openUrl;
+    if (opener) {
+      for (const url of [urls.market, urls.web]) {
+        try {
+          const res = await opener({ url });
+          if (res?.completed !== false) return true;
+        } catch { /* try next url */ }
+      }
+    }
+    const native = globalThis.Capacitor?.isNativePlatform?.() === true;
+    const url = native ? urls.market : urls.web;
+    try {
+      if (!native && typeof globalThis.window?.open === 'function') {
+        globalThis.window.open(url, '_blank', 'noopener');
+      } else if (globalThis.window?.location) globalThis.window.location.href = url;
+      else if (globalThis.location) globalThis.location.href = url;
+    } catch { return false; }
+    return true;
+  }
+
   /** Bug report dialog that opens a pre-filled mailto: draft in the user's email client. */
   function showBugReport({ gameName = game?.name, version = game?.version || appVersion(), context = game?.context, onClose } = {}) {
     const deviceInput = h('input', { type: 'text', placeholder: t('bug.devicePlaceholder'), maxlength: 120, autocomplete: 'off' });
@@ -521,7 +566,7 @@ export function createUI({
     return close;
   }
 
-  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport } = {}) {
+  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, rate: showRate = rate } = {}) {
     const row = (label, key) => {
       const btn = h('button', { class: `switch ${d().settings[key] ? 'on' : ''}`, 'aria-label': label }, h('i'));
       btn.onclick = () => {
@@ -543,6 +588,7 @@ export function createUI({
       ...extraRows,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
       showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
+      showRate && game?.appId ? h('button', { class: 'btn soft', 'aria-label': t('review.rate'), onclick: () => openStorePage() }, t('settings.rate')) : null,
       ads && !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
       h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
     ], { cls: 'settings', dismiss: () => onClose?.() });
@@ -551,12 +597,29 @@ export function createUI({
 
   const api = {
     h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, shop,
+    openStorePage,
     createCoachMark(opts = {}) {
       const normalized = opts?.nodeType ? { root: opts } : (opts || {});
-      return createCoachMark({ root: layer || globalThis.document?.body, i18n, t, ...normalized });
+      const coach = createCoachMark({ root: layer || globalThis.document?.body, i18n, t, ...normalized });
+      coachMarks.add(coach);
+      const destroy = coach.destroy;
+      if (typeof destroy === 'function') coach.destroy = (...args) => { coachMarks.delete(coach); return destroy(...args); };
+      return coach;
     },
     showTutorial(steps, opts = {}) {
-      return showTutorial(steps, { root: layer || globalThis.document?.body, save, i18n, t, ...opts });
+      const tour = showTutorial(steps, { root: layer || globalThis.document?.body, save, i18n, t, ...opts });
+      if (tour) tutorials.add(tour);
+      return tour;
+    },
+    /** True while any game-kit overlay, coach mark or tutorial is on screen. */
+    isBusy() {
+      if (openOverlays > 0) return true;
+      for (const c of coachMarks) if (c?.el) return true;
+      for (const tour of tutorials) {
+        if (tour?.active) return true;
+        tutorials.delete(tour);
+      }
+      return false;
     },
     initLayer(root) { layer = root; }
   };

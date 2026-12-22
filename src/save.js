@@ -19,6 +19,7 @@ const KIT_DEFAULTS = () => ({
   lastInterstitial: 0,
   updateDismissed: null,
   tutorialDone: false,
+  review: null,
   settings: { sound: true, haptics: true, lang: null }
 });
 
