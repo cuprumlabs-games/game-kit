@@ -340,3 +340,56 @@ test('styles.css defines shop CSS variables, scrollable shop body, 48px touch ta
   // Top toast positioning
   assert.match(css, /\.toast\.top\s*\{[^}]*top:\s*calc\(var\(--safe-top\)\s*\+\s*22px\);\s*bottom:\s*auto/);
 });
+
+test('showShop: store.purchasesBlocked (Play Age Signals) shows "Niedostępne" instead of prices, rewarded ad stays', () => withDom(({ findAll, layer }) => {
+  const { save, i18n } = makeSetup();
+  let bought = 0;
+  const store = {
+    products: [{ id: 'coins_500', kind: 'consumable', price: '2,99 zł' }, { id: 'remove_ads', kind: 'non-consumable', price: '9,99 zł' }],
+    isMock: false,
+    purchasesBlocked: true,
+    owned: () => false,
+    price: async () => '2,99 zł',
+    buy: async () => { bought++; return { ok: true }; },
+    restore: async () => ({ ok: true })
+  };
+  const ads = { isMock: true, rewarded: async () => true };
+  const ui = createUI({ save, i18n, ads, store, themes: [], autoCheck: false });
+  ui.initLayer(layer);
+  ui.showShop({ tab: 'store', onClose: () => {} });
+
+  const products = findAll(layer, (el) => el.classList.contains('product'));
+  assert.equal(products.length, 3); // rewarded ad + 2 products
+  const buttons = products.map((p) => findAll(p, (el) => el.tagName === 'BUTTON')[0]);
+  assert.equal(buttons[0].textContent, 'Za darmo');
+  for (const b of buttons.slice(1)) {
+    assert.equal(b.textContent, 'Niedostępne');
+    assert.equal(Object.hasOwn(b.attrs, 'disabled'), true);
+    b.click();
+  }
+  assert.equal(bought, 0);
+  const notes = findAll(layer, (el) => el.classList.contains('note')).map((n) => n.textContent);
+  assert.ok(notes.includes('Zakupy w aplikacji są niedostępne na tym koncie.'));
+  // restore stays available
+  assert.ok(findAll(layer, (el) => el.tagName === 'BUTTON').some((b) => b.textContent === 'Przywróć zakupy'));
+}));
+
+test('showShop: without age restriction prices are shown as before', () => withDom(({ findAll, layer }) => {
+  const { save, i18n } = makeSetup();
+  const store = {
+    products: [{ id: 'coins_500', kind: 'consumable', price: '2,99 zł' }],
+    isMock: false,
+    purchasesBlocked: false,
+    owned: () => false,
+    price: () => new Promise(() => {}),
+    buy: async () => ({ ok: true }),
+    restore: async () => ({ ok: true })
+  };
+  const ui = createUI({ save, i18n, ads: null, store, themes: [], autoCheck: false });
+  ui.initLayer(layer);
+  ui.showShop({ tab: 'store', onClose: () => {} });
+  const product = findAll(layer, (el) => el.classList.contains('product'))[0];
+  const btn = findAll(product, (el) => el.tagName === 'BUTTON')[0];
+  assert.equal(btn.textContent, '2,99 zł');
+  assert.equal(Object.hasOwn(btn.attrs, 'disabled'), false);
+}));

@@ -9,6 +9,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
+| age | `game-kit/age` | `getAgeSignal()`: Play Age Signals (Brazylia/ECA Digital i inne kraje): przedział wieku z Google Play, blokada zakupów i reklamy niespersonalizowane dla nieletnich ([docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md)) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
@@ -56,6 +57,24 @@ const updater = createUpdater({ ui, i18n, save });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
+
+## Wiek gracza: Play Age Signals (`game-kit/age`, od 1.6.0)
+
+Od stycznia 2027 Google Play zwraca przedział wieku graczy z Brazylii (ECA Digital), a z czasem może też w innych krajach. game-kit reaguje na sygnał z dowolnego kraju:
+
+```js
+import { getAgeSignal } from 'game-kit/age';
+const age = getAgeSignal(); // → { status, range: '0-12'|'13-15'|'16-17'|'18+'|null, supervised }
+const ads = createAds({ config: ADS, save, t: i18n.t, age });
+const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save, age });
+```
+
+- **Poniżej 18 lat albo konto nadzorowane przez rodzica**: zakupy zablokowane (w sklepie przycisk „Niedostępne”, `store.buy()` → `{ ok: false, blocked: true }`, `store.purchasesBlocked`), reklamy z nagrodą zostają, reklamy spersonalizowane wyłączone (`npa: true`, AdMob `tagForChildDirectedTreatment` dla 0–12 albo `tagForUnderAgeOfConsent` dla 13–17, `maxAdContentRating`).
+- **Brak sygnału** (przeglądarka, iOS, brak pluginu, błąd API, timeout) **albo 18+**: wszystko jak dotąd.
+- **Android**: natywny plugin [`native/android/AgeSignalsPlugin.java`](native/android/AgeSignalsPlugin.java) (biblioteka `com.google.android.play:age-signals:0.0.6`, minSdk 24) instaluje w grze `node node_modules/game-kit/tools/install-age-signals.mjs`.
+- Wiek nie opuszcza urządzenia: nie jest zapisywany, logowany ani wysyłany. Nie zbieramy daty urodzenia.
+
+Pełna instrukcja: [docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md).
 
 ## Nowości w 1.4.0
 
@@ -255,6 +274,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.5.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.6.0`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

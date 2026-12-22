@@ -6,6 +6,11 @@
  *   await store.init();
  *   const { ok } = await store.buy('coins_1500');
  *
+ * Minors (Play Age Signals, see game-kit/age): pass `age` (signal, policy or a
+ * Promise of either). Under 18 / supervised → buy() returns { ok: false, blocked: true }
+ * and `store.purchasesBlocked` is true (ui.showShop shows "Unavailable").
+ * Restoring earlier purchases still works.
+ *
  * product = {
  *   id, kind: 'consumable' | 'non-consumable', price: '4,99 zł' (fallback label),
  *   coins?: number, entitlement?: 'no_ads', theme?: 'sunset', ...anything for onGrant
@@ -13,6 +18,8 @@
  * Consumables are granted right after purchase. Non-consumables are re-applied
  * from RevenueCat on every start (restore). Bundled coins are granted once.
  */
+
+import { toAgePolicy } from './age.js';
 
 export function grantProduct(save, product, { replay = false, onGrant } = {}) {
   const data = save.data;
@@ -25,7 +32,13 @@ export function grantProduct(save, product, { replay = false, onGrant } = {}) {
   save.persist(true);
 }
 
-export function createStore({ products, keys = {}, save, onGrant }) {
+export function createStore({ products, keys = {}, save, onGrant, age = null }) {
+  let policy = toAgePolicy(null);
+  if (typeof age?.then === 'function') age.then(null, () => {}); // a failed signal means "no signal"
+  const resolvePolicy = async () => {
+    try { policy = toAgePolicy(await age); } catch { policy = toAgePolicy(null); }
+    return policy;
+  };
   const grant = (p, opts = {}) => grantProduct(save, p, { ...opts, onGrant });
 
   const Mock = {
@@ -69,6 +82,7 @@ export function createStore({ products, keys = {}, save, onGrant }) {
   return {
     products,
     async init() {
+      await resolvePolicy();
       const cap = globalThis.Capacitor;
       const plugin = cap?.Plugins?.Purchases;
       const key = keys[cap?.getPlatform?.()];
@@ -77,8 +91,14 @@ export function createStore({ products, keys = {}, save, onGrant }) {
     },
     owned: (id) => save.data.purchases.includes(id),
     async price(id) { return (await impl.price(id)) || find(id)?.price || ''; },
-    buy(id) { return impl.buy(find(id)); },
+    async buy(id) {
+      if (!(await resolvePolicy()).purchases) return { ok: false, blocked: true };
+      return impl.buy(find(id));
+    },
     restore() { return impl.restore(); },
-    get isMock() { return impl === Mock; }
+    get isMock() { return impl === Mock; },
+    /** True when the age signal says under 18 / supervised (see game-kit/age). */
+    get purchasesBlocked() { return !policy.purchases; },
+    get agePolicy() { return policy; }
   };
 }
