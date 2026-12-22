@@ -52,8 +52,8 @@
     "appId": "pl.cuprumlabs.arrowway",
     "name": { "pl": "Arrowway", "en": "Arrowway" },
     "desc": {
-      "pl": "Prowadź strzałki przez labirynt",
-      "en": "Guide arrows out of the grid"
+      "pl": "Wypuszczaj strzałki z planszy",
+      "en": "Tap arrows to clear the board"
     },
     "accent": "#ff6b6b",
     "icon": "➡️",
@@ -100,8 +100,8 @@
     "appId": "pl.cuprumlabs.miedziak",
     "name": { "pl": "Miedziak", "en": "Miedziak" },
     "desc": {
-      "pl": "Zbieraj miedź i omijaj przeszkody",
-      "en": "Mine copper in a fast arcade game"
+      "pl": "Zbuduj własne imperium miedzi",
+      "en": "Build your copper mining empire"
     },
     "accent": "#e07a3f",
     "icon": "⛏️",

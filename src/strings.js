@@ -38,6 +38,7 @@ export const KIT_STRINGS = {
     "shop.watchAd": "Darmowe monety",
     "shop.watchAdSub": "+{n} za krótką reklamę",
     "shop.mock": "Sklep demo — zakupy są symulowane.",
+    "shop.empty": "Wkrótce pojawią się tu dodatki.",
     "badge.best": "Najlepsza cena",
     "badge.deal": "Hit",
     "settings.title": "Ustawienia",
@@ -87,7 +88,8 @@ export const KIT_STRINGS = {
     "update.downloading": "Pobieranie aktualizacji w tle…",
     "update.downloadingProgress": "Pobieranie aktualizacji… {p}%",
     "update.ready": "Aktualizacja jest gotowa. Uruchom ponownie grę, aby ją zainstalować.",
-    "update.restart": "Uruchom ponownie"
+    "update.restart": "Uruchom ponownie",
+    "tutorial.skip": "Pomiń"
   },
   "en": {
     "home.play": "Play",
@@ -126,6 +128,7 @@ export const KIT_STRINGS = {
     "shop.watchAd": "Free coins",
     "shop.watchAdSub": "+{n} for a short ad",
     "shop.mock": "Demo store — purchases are simulated.",
+    "shop.empty": "Extras will appear here soon.",
     "badge.best": "Best value",
     "badge.deal": "Popular",
     "settings.title": "Settings",
@@ -175,6 +178,7 @@ export const KIT_STRINGS = {
     "update.downloading": "Downloading update in the background…",
     "update.downloadingProgress": "Downloading update… {p}%",
     "update.ready": "Update is ready. Restart the game to finish installing.",
-    "update.restart": "Restart"
+    "update.restart": "Restart",
+    "tutorial.skip": "Skip"
   }
 };

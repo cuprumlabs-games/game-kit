@@ -8,11 +8,13 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
-| ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty |
+| ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
+| crosspromo | `game-kit/crosspromo` | `createCrossPromo({ save, i18n, currentAppId })`: kafelek „Inne gry Cuprum Labs” i lista „Nasze gry” (offline, lista w `game-kit/games.json`) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
-| fx | `game-kit/fx` | cząsteczki, konfetti, napisy, błyski, fale, shake, easing |
+| fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
+| rng | `game-kit/rng` | deterministyczny PRNG: `mulberry32`, `hashSeed` (Pourly), `hashSeedXor` (Wordrift), `shuffle`, `pick` (również z `game-kit`) |
 | telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
@@ -29,7 +31,7 @@ npm test
 ## Użycie w grze
 
 ```json
-"dependencies": { "game-kit": "github:cuprumlabs-games/game-kit#v1.1.0" },
+"dependencies": { "game-kit": "https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz" },
 "devDependencies": { "esbuild": "^0.28.0" }
 ```
 
@@ -55,6 +57,58 @@ const updater = createUpdater({ ui, i18n, save });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
+
+## Nowości w 1.4.0
+
+### Deterministyczny RNG (`game-kit/rng`)
+
+```js
+import { mulberry32, hashSeed, hashSeedXor, shuffle, pick } from 'game-kit/rng';
+// albo: import { mulberry32, hashSeed, hashSeedXor, shuffle, pick } from 'game-kit';
+
+const seed = hashSeed('pourly', 1, 5);            // FNV-1a (0x2c) zgodny z Pourly
+const wordriftSeed = hashSeedXor(1, 42);          // FNV-1a (^ 0x9e3779b9) zgodny 1:1 z Wordrift
+const rnd = mulberry32(seed);           // mulberry32/shuffle/pick zgodne z Pourly/Wordrift/Pasjans
+const deck = shuffle([1, 2, 3, 4, 5], rnd); // nowa tablica, nie mutuje wejścia
+const bonus = pick(['undo', 'hint', 'coin'], rnd);
+```
+
+### Elastyczny `createUI`, ekran startowy, sklep i toasty
+
+- **`ads: null` / `store: null`**: w `createUI` oba moduły są opcjonalne (`showSettings` pomija przycisk prywatności bez czytania `ads.isMock`, a `showShop` ukrywa sekcję reklam/IAP, gdy ich nie podano).
+- **`showHome({ showShop, playLabel, subline, ... })`**:
+  ```js
+  ui.showHome({
+    title: 'POURLY',
+    colors: ['#ff4f6d', '#ffd23f', '#22c7ee'],
+    showShop: false,              // ukrywa przycisk „Sklep”
+    playLabel: '▶ Poziom 12',     // własna etykieta głównego przycisku
+    subline: 'Wyzwanie dnia 🔥 4', // zastępuje linię „Rekord” (null/'' ją ukrywa)
+    onPlay, onSettings
+  });
+  ```
+- **Sklep (`showShop`, `ui.shop.addTab`, zmienne CSS)**:
+  ```js
+  ui.shop.addTab({
+    id: 'screws',
+    label: 'Śruby',
+    render: ({ render, h }) => h('div', { class: 'store-list' },
+      h('button', { class: 'btn mini', onclick: () => { /* ... */ render(); } }, 'Kup'))
+  });
+
+  ui.showShop({ tab: 'screws', onClose: () => {} }); // otwiera od razu wskazaną zakładkę
+  ```
+  Lista sklepu przewija się wewnątrz `.shop-body` przy stale widocznym przycisku „Zamknij”, przyciski `.icon-btn`, `.btn.mini`, `.btn.ghost`, `.tab` mają min. 48 px, a kolory sklepu można nadpisać zmiennymi CSS `--card-soft`, `--tab-on` i `--tab-text`.
+- **Pozycja toasta**:
+  ```js
+  ui.toast('Zapisano');                      // domyślnie na dole (jak dotychczas)
+  ui.toast('Brak ruchów', { position: 'top' }); // lub ui.toast('Brak ruchów', 'top')
+  ```
+
+### Efekty (`game-kit/fx`)
+
+- `fx.flash(x, y, size, color, { shape: 'circle', delay: 0 })`: okrągła miękka poświata obok domyślnego zaokrąglonego kwadratu (zachowana pełna zgodność z wywołaniem `fx.flash(x, y, size, color, delay)`).
+- `fx.burst(x, y, color, size, { count, delay, power, maxSize = 16 })`: domyślny limit rozmiaru odłamka (`16` px) zapobiega ogromnym cząsteczkom przy dużych polach/kartach.
 
 ## Zgłaszanie błędów (e-mail)
 
@@ -134,6 +188,72 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
 
+## „Inne gry Cuprum Labs” (`game-kit/crosspromo`)
+
+Od wersji `1.6.0`. Darmowa promocja między grami studia, w całości offline: lista gier leży w paczce (`src/games.json`, import `game-kit/games.json`), ikony to emoji, żadnych obrazków ani zapytań do sieci.
+
+```js
+const ui = createUI({
+  save, i18n, ads, store,
+  game: { name: 'Hexpile', version: '1.2.0', appId: 'pl.cuprumlabs.hexpile' }, // appId WYMAGANY
+  crossPromo: true            // albo obiekt opcji, patrz niżej
+});
+ui.showHome({ ... });         // pod przyciskami mały kafelek: ikona, nazwa, opis, „Zobacz”, „×”
+ui.showSettings({ ... });     // wiersz „Nasze gry” → okno z pełną listą (bez bieżącej gry)
+```
+
+- **`currentAppId` jest wymagany.** `createUI` bierze go z `crossPromo.currentAppId` albo z `game.appId`. Bez niego moduł nie pokazuje nic (pusty kafelek i brak wiersza „Nasze gry”), żeby gra nigdy nie reklamowała samej siebie.
+- **Losowanie**: `pick()` zwraca losową **inną** włączoną grę, nigdy tę samą dwa razy z rzędu (`save.data.crossPromo.lastId`). Gry z `enabled: false` (np. Pasjans przed publikacją) są pomijane. Na ekranie startowym gra jest losowana raz na sesję; powrót do menu pokazuje ten sam kafelek.
+- **„×”** ukrywa kafelek na 7 dni (`save.data.crossPromo.dismissedAt`, `CROSS_PROMO_DISMISS_MS`). Lista w Ustawieniach zostaje dostępna.
+- **Otwieranie sklepu**: na Androidzie najpierw `market://details?id=<appId>`, potem `https://play.google.com/store/apps/details?id=<appId>`. Poza Androidem od razu adres https. Kolejność openerów: `crossPromo.openUrl` (jeśli podany), potem `Capacitor.Plugins.AppLauncher.openUrl`, na końcu `location.href`. Za sukces uznajemy tylko `true` albo `{ completed: true }`; `undefined`, `null` i `{ completed: false }` uruchamiają fallback na https. Przy `location.href` sprawdzamy po 1,5 s (`fallbackMs`), czy strona nadal jest widoczna; jeśli tak, otwieramy adres https.
+- `openUrl` z `createUI` (używany do `mailto:`) **nie** jest przekazywany do crosspromo, bo nie zwraca wyniku. Własny opener podaj w `crossPromo: { openUrl }`.
+
+Opcje `crossPromo` (obiekt): `currentAppId`, `games` (własna lista), `openUrl(url, urls)`, `android` (wymuszenie platformy), `fallbackMs`, `rng`, `now`. Można też podać gotowy obiekt z `createCrossPromo(...)`. Pojedynczy ekran wyłączysz przez `showHome({ crossPromo: false })` lub `showSettings({ ourGames: false })`.
+
+Nowa gra w sklepie: dopisz wpis do `src/games.json` (`id`, `appId`, `name.pl/en`, `desc.pl/en` do 40 znaków, `accent`, `icon`, `enabled`) i wydaj nową wersję game-kit. Grę przed publikacją oznacz `enabled: false`.
+
+## Samouczek z podświetleniem (`createCoachMark`, `showTutorial`)
+
+Od wersji `1.5.0` moduł `game-kit/ui` udostępnia wspólny samouczek z podświetleniem (coach mark) i przyciemnieniem z zaokrąglonym wycięciem:
+
+- **`createCoachMark({ root, i18n, skipLabel })`**:
+  - rysuje przyciemnienie z zaokrąglonym wycięciem (`rect` / `hole` z opcjonalnym `radius`) i opcjonalnym dodatkowym obrysem celu (`target`),
+  - blokuje dotyk poza wycięciem (delikatnie pulsuje podświetleniem przy błędnym dotknięciu), a dotyk w wycięciu przepuszcza bezpośrednio do gry,
+  - wyświetla animowaną dłoń SVG (`hand: 'tap' | { mode: 'tap', x, y } | { mode: 'drag', from, to } | false`), jednozdaniowy dymek (`role="dialog"`, `aria-live="polite"`) ustawiany w wolnym miejscu wokół celu, opcjonalny licznik kroków oraz przycisk **„Pomiń”** (`tutorial.skip`, który zawsze zamyka overlay, nawet bez `onSkip`),
+  - omija przeszkody z `avoidRects` (tablica lub funkcja zwracająca prostokąty `{ x, y, w, h }` albo `DOMRect`/`getBoundingClientRect()`), a dymek trzyma się w granicach `safeTop`/`safeBottom` (domyślnie 12 px) oraz `edge` i `gap` (domyślnie 12 i 14 px); automatyczne omijanie HUD/paska nie jest domyślne — trzeba przekazać `avoidRects` albo zwiększyć `safeTop`/`safeBottom`,
+  - aktualizuje położenie wycięcia i dymka przy przewijaniu lub zmianie układu przez `coach.updateRect(rect)` (albo bez argumentów przy `rect: () => ...`),
+  - szanuje `prefers-reduced-motion: reduce`.
+- **`showTutorial(steps, opts)`** (oraz **`ui.showTutorial(steps, opts)`**):
+  - obsługuje kroki z `waitFor: ({ next, skip, updateRect, signal }) => Promise` lub ręcznym `tutorial.next()` z gry,
+  - po ukończeniu albo kliknięciu **„Pomiń”** ustawia `save.data.tutorialDone = true` (domyślne pole z `KIT_DEFAULTS` w `game-kit/save`) i wywołuje `save.persist()`.
+
+```js
+import { createCoachMark, showTutorial } from 'game-kit/ui';
+
+if (!save.data.tutorialDone) {
+  const tour = ui.showTutorial([
+    {
+      rect: () => getRowRect(1),
+      hand: () => ({ mode: 'drag', from: cellCenter(0, 1), to: cellCenter(4, 1) }),
+      text: 'Przeciągnij palcem przez podświetlony wiersz.',
+      waitFor: ({ signal }) => waitForRowDone(signal)
+    },
+    {
+      rect: () => getToolButtonRect('x'),
+      target: () => getCellRect(1, 2),
+      text: 'Dotknij narzędzia X, aby oznaczyć puste pole.'
+      // przejście przez tour.next() wywołane z gry
+    }
+  ], {
+    onComplete: () => startNormalPlay(),
+    onSkip: () => startNormalPlay()
+  });
+
+  // przy przewijaniu planszy/kamery:
+  onScroll(() => tour.updateRect());
+}
+```
+
 ## CI Android (`templates/android.yml`)
 
 Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-artifact@v5`, ogranicza liczbę i czas przechowywania artefaktów (oszczędzając miesięczny limit 500 MB na GitHub Free) oraz nie psuje wyniku buildu przy przepełnieniu magazynu artefaktów.
@@ -160,6 +280,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają wersję (`#v1.0.0`) i aktualizują ją świadomie.
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.6.0`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

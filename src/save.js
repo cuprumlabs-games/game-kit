@@ -19,6 +19,7 @@ const KIT_DEFAULTS = () => ({
   lastInterstitial: 0,
   updateDismissed: null,
   crossPromo: { lastId: null, dismissedAt: 0 },
+  tutorialDone: false,
   settings: { sound: true, haptics: true, lang: null }
 });
 

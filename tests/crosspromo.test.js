@@ -268,9 +268,10 @@ test('URL builders and openStoreUrl build market:// and play.google.com URLs wit
   assert.equal(buildMarketUrl(''), '');
   assert.equal(buildPlayStoreUrl(''), '');
 
-  // Custom openUrl falls back from market:// to https://
+  // Android + custom openUrl: market:// first, falls back to https:// when it throws
   const attempts = [];
   const ok = await openStoreUrl('pl.cuprumlabs.pourly', {
+    android: true,
     openUrl: async (url) => {
       attempts.push(url);
       if (url.startsWith('market://')) throw new Error('no market');
@@ -283,32 +284,52 @@ test('URL builders and openStoreUrl build market:// and play.google.com URLs wit
     'https://play.google.com/store/apps/details?id=pl.cuprumlabs.pourly'
   ]);
 
-  // Android location.href fallback from market:// to https:// when market:// throws
+  // undefined / null / { completed: false } are NOT success → web fallback is tried
+  for (const marketRes of [undefined, null, false, { completed: false }, {}]) {
+    const tried = [];
+    const res = await openStoreUrl('pl.cuprumlabs.hexpile', {
+      android: true,
+      openUrl: (url) => { tried.push(url); return url.startsWith('market://') ? marketRes : { completed: true }; }
+    });
+    assert.equal(res, true);
+    assert.equal(tried.length, 2, `market result ${JSON.stringify(marketRes)} must fall back`);
+    assert.ok(tried[1].startsWith('https://play.google.com/'));
+  }
+  assert.equal(await openStoreUrl('pl.cuprumlabs.hexpile', { android: true, openUrl: () => undefined }), false);
+
+  // Outside Android market:// is never tried
+  const webOnly = [];
+  assert.equal(await openStoreUrl('pl.cuprumlabs.pixgrid', { android: false, openUrl: (url) => { webOnly.push(url); return true; } }), true);
+  assert.deepEqual(webOnly, ['https://play.google.com/store/apps/details?id=pl.cuprumlabs.pixgrid']);
+
+  // Android location.href: market:// first, then https:// when the page is still visible
   const prevWin = globalThis.window;
-  const prevNav = globalThis.navigator;
+  const prevDoc = globalThis.document;
   const assigned = [];
-  const fakeLoc = {
-    set href(v) {
-      assigned.push(v);
-      if (v.startsWith('market://')) throw new Error('unsupported scheme');
-    }
-  };
-  globalThis.window = { location: fakeLoc };
-  Object.defineProperty(globalThis, 'navigator', {
-    value: { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8)' },
-    configurable: true
-  });
+  globalThis.window = { location: { set href(v) { assigned.push(v); } } };
+  globalThis.document = { hidden: false, visibilityState: 'visible' };
   try {
-    const androidOk = await openStoreUrl('pl.cuprumlabs.tilelink');
-    assert.equal(androidOk, true);
+    assert.equal(await openStoreUrl('pl.cuprumlabs.tilelink', { android: true, fallbackMs: 1 }), true);
     assert.deepEqual(assigned, [
       'market://details?id=pl.cuprumlabs.tilelink',
       'https://play.google.com/store/apps/details?id=pl.cuprumlabs.tilelink'
     ]);
+
+    // Store app took over (page hidden) → no web navigation
+    assigned.length = 0;
+    globalThis.document = { hidden: true, visibilityState: 'hidden' };
+    assert.equal(await openStoreUrl('pl.cuprumlabs.tilelink', { android: true, fallbackMs: 1 }), true);
+    assert.deepEqual(assigned, ['market://details?id=pl.cuprumlabs.tilelink']);
+
+    // market:// throws → web URL
+    assigned.length = 0;
+    globalThis.window = { location: { set href(v) { assigned.push(v); if (v.startsWith('market://')) throw new Error('scheme'); } } };
+    assert.equal(await openStoreUrl('pl.cuprumlabs.tilelink', { android: true, fallbackMs: 1 }), true);
+    assert.equal(assigned.at(-1), 'https://play.google.com/store/apps/details?id=pl.cuprumlabs.tilelink');
   } finally {
     globalThis.window = prevWin;
-    if (prevNav === undefined) delete globalThis.navigator;
-    else Object.defineProperty(globalThis, 'navigator', { value: prevNav, configurable: true });
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
   }
 });
 
@@ -343,8 +364,7 @@ test('UI showHome tile and Settings "Nasze gry" respect currentAppId, session ca
       store: { products: [] },
       autoCheck: false,
       game: { name: 'Snapblok', version: '1.0.0', appId: 'pl.cuprumlabs.snapblok' },
-      crossPromo: true,
-      openUrl: (url) => { opened.push(url); return true; }
+      crossPromo: { android: true, openUrl: (url) => { opened.push(url); return true; } }
     });
     ui.initLayer(layer);
     ui.showHome({ title: 'Snapblok', colors: ['#ffd23f'], best: 100, onPlay: () => {}, onShop: () => {}, onSettings: () => {} });

@@ -39,69 +39,78 @@ function resolveOpener() {
 }
 
 /**
- * Opens Google Play store page via market://details?id=<appId>
- * and falls back to https://play.google.com/store/apps/details?id=<appId>.
+ * Only an explicit confirmation counts as success: `true` or `{ completed: true }`.
+ * `undefined`, `null`, `false` and `{ completed: false }` mean "not opened".
  */
-export async function openStoreUrl(appId, { openUrl } = {}) {
+export function isOpenSuccess(res) {
+  return res === true || (res != null && typeof res === 'object' && res.completed === true);
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function pageStillVisible() {
+  const doc = globalThis.document;
+  if (!doc) return true;
+  if (doc.hidden === true) return false;
+  return doc.visibilityState !== 'hidden';
+}
+
+/**
+ * Opens the Google Play page of a game.
+ * Android: tries market://details?id=<appId> first and falls back to
+ * https://play.google.com/store/apps/details?id=<appId>.
+ * Elsewhere (web, desktop, iOS): opens the https:// URL directly.
+ *
+ * Options:
+ *   openUrl(url, urls)  custom opener; must return true / { completed: true } on success
+ *   android             override platform detection (default: Capacitor platform or user agent)
+ *   fallbackMs          location.href path: how long to wait for the app switch before
+ *                       navigating to the web URL (default 1500)
+ */
+export async function openStoreUrl(appId, { openUrl, android, fallbackMs = 1500 } = {}) {
   const urls = buildStoreUrls(appId);
   if (!urls.market || !urls.web) return false;
+  const onAndroid = typeof android === 'boolean' ? android : isAndroidEnv();
+  const order = onAndroid ? [urls.market, urls.web] : [urls.web];
+
+  async function tryAll(fn) {
+    for (const url of order) {
+      try {
+        if (isOpenSuccess(await fn(url))) return true;
+      } catch { /* try next URL */ }
+    }
+    return false;
+  }
 
   if (typeof openUrl === 'function') {
+    return tryAll((url) => openUrl(url, urls));
+  }
+
+  const capOpener = resolveOpener();
+  if (capOpener && await tryAll((url) => capOpener({ url }))) return true;
+
+  const win = globalThis.window;
+  const loc = win?.location || globalThis.location;
+  if (onAndroid && loc) {
+    // market:// via navigation gives no result; if the app switch did not happen
+    // (page still visible after fallbackMs), navigate to the web URL instead.
     try {
-      const res = await openUrl(urls.market, urls);
-      if (res !== false && res?.completed !== false) return true;
+      loc.href = urls.market;
+      await wait(fallbackMs);
+      if (!pageStillVisible()) return true;
     } catch { /* fall back to web URL */ }
     try {
-      const res = await openUrl(urls.web, urls);
-      return res !== false && res?.completed !== false;
+      loc.href = urls.web;
+      return true;
     } catch {
       return false;
     }
   }
 
-  const capOpener = resolveOpener();
-  if (capOpener) {
-    try {
-      const res = await capOpener({ url: urls.market });
-      if (res?.completed !== false) return true;
-    } catch { /* fall back to web URL */ }
-    try {
-      const res = await capOpener({ url: urls.web });
-      if (res?.completed !== false) return true;
-    } catch { /* fall back to browser navigation */ }
-  }
-
-  const win = globalThis.window;
   const openFn = win?.open || globalThis.open;
-  const loc = win?.location || globalThis.location;
-  if (isAndroidEnv()) {
-    if (typeof openFn === 'function') {
-      try {
-        const w = openFn(urls.market, '_blank', 'noopener');
-        if (w) return true;
-      } catch { /* fall back to web URL */ }
-      try {
-        const w = openFn(urls.web, '_blank', 'noopener');
-        if (w) return true;
-      } catch { /* fall back to location */ }
-    }
-    if (loc) {
-      try {
-        loc.href = urls.market;
-        return true;
-      } catch { /* fall back to web URL */ }
-      try {
-        loc.href = urls.web;
-        return true;
-      } catch { /* ignore */ }
-    }
-    return false;
-  }
-
   if (typeof openFn === 'function') {
     try {
-      const w = openFn(urls.web, '_blank', 'noopener');
-      if (w) return true;
+      if (openFn(urls.web, '_blank', 'noopener')) return true;
     } catch { /* fall back to location */ }
   }
   if (loc) {
@@ -141,7 +150,9 @@ export function createCrossPromo({
   games = defaultGames,
   now = Date.now,
   rng = Math.random,
-  openUrl
+  openUrl,
+  android,
+  fallbackMs
 } = {}) {
   const current = String(currentAppId || '').trim();
   const catalog = Array.isArray(games) ? games : [];
@@ -226,7 +237,7 @@ export function createCrossPromo({
 
   function open(gameOrAppId) {
     const appId = typeof gameOrAppId === 'string' ? gameOrAppId : gameOrAppId?.appId;
-    return openStoreUrl(appId, { openUrl });
+    return openStoreUrl(appId, { openUrl, android, fallbackMs });
   }
 
   return {
