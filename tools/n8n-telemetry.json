@@ -19,7 +19,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const MAX_BODY_BYTES = 131072;\nconst MAX_EVENTS = 50;\nconst item = $input.first().json;\nconst body = item.body && typeof item.body === 'object' ? item.body : item;\n\nif (!body || typeof body !== 'object' || Array.isArray(body)) {\n  return [{ json: { _valid: false, error: 'Invalid JSON body' } }];\n}\n\nconst raw = JSON.stringify(body);\nconst rawLen = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(raw).length : raw.length;\nif (rawLen > MAX_BODY_BYTES) {\n  return [{ json: { _valid: false, error: 'Payload too large' } }];\n}\n\nconst game = typeof body.game === 'string' ? body.game.trim().slice(0, 64) : '';\nconst version = typeof body.version === 'string' ? body.version.trim().slice(0, 32) : '';\nconst install = typeof body.install === 'string' ? body.install.trim().slice(0, 64) : '';\nconst platform = typeof body.platform === 'string' && body.platform.trim() ? body.platform.trim().slice(0, 32) : 'web';\nconst events = body.events;\n\nif (!game || !install || !Array.isArray(events) || events.length === 0 || events.length > MAX_EVENTS) {\n  return [{ json: { _valid: false, error: 'Missing required fields or invalid events array' } }];\n}\n\nfunction hashError(msg, src, line) {\n  const input = `${msg}|${src}|${line}`;\n  let h = 0x811c9dc5;\n  for (let i = 0; i < input.length; i++) {\n    h ^= input.charCodeAt(i);\n    h = Math.imul(h, 0x01000193);\n  }\n  return (h >>> 0).toString(16).padStart(8, '0');\n}\n\nconst rows = [];\nfor (const ev of events) {\n  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {\n    return [{ json: { _valid: false, error: 'Invalid event object' } }];\n  }\n  const name = typeof ev.name === 'string' ? ev.name.trim().slice(0, 64) : '';\n  if (!name) {\n    return [{ json: { _valid: false, error: 'Event name is required' } }];\n  }\n  const tsMs = typeof ev.t === 'number' && Number.isFinite(ev.t) ? ev.t : Date.now();\n  const ts = new Date(tsMs).toISOString();\n  const rawProps = ev.props && typeof ev.props === 'object' && !Array.isArray(ev.props) ? ev.props : {};\n\n  const isError = name === 'error';\n  const cleanProps = {};\n  if (isError) {\n    const msg = String(rawProps.msg || 'Unknown error').slice(0, 500);\n    const src = String(rawProps.src || '').slice(0, 300);\n    const line = Number.isFinite(Number(rawProps.line)) ? Math.trunc(Number(rawProps.line)) : 0;\n    const stack = String(rawProps.stack || '').slice(0, 2048);\n    const hash = typeof rawProps.hash === 'string' && rawProps.hash ? rawProps.hash.slice(0, 32) : hashError(msg, src, line);\n    cleanProps.type = 'error';\n    cleanProps.msg = msg;\n    cleanProps.stack = stack;\n    cleanProps.src = src;\n    cleanProps.line = line;\n    cleanProps.hash = hash;\n  } else {\n    let count = 0;\n    for (const [k, v] of Object.entries(rawProps)) {\n      if (count >= 8) break;\n      const key = String(k).trim().slice(0, 64);\n      if (!key) continue;\n      if (typeof v === 'number' && Number.isFinite(v)) {\n        cleanProps[key] = v;\n        count++;\n      } else if (typeof v === 'string') {\n        cleanProps[key] = v.slice(0, 128);\n        count++;\n      }\n    }\n  }\n\n  rows.push({\n    json: {\n      _valid: true,\n      ts,\n      game,\n      version,\n      install,\n      platform,\n      name,\n      propsJson: JSON.stringify(cleanProps),\n      isError,\n      errorHash: cleanProps.hash || '',\n      errorMsg: cleanProps.msg || '',\n      errorSrc: cleanProps.src || '',\n      errorLine: cleanProps.line || 0\n    }\n  });\n}\n\nreturn rows;"
+        "jsCode": "const MAX_BODY_BYTES = 131072;\nconst MAX_EVENTS = 50;\nconst item = $input.first().json;\nconst body = item.body && typeof item.body === 'object' ? item.body : item;\n\nif (!body || typeof body !== 'object' || Array.isArray(body)) {\n  return [{ json: { _valid: false, error: 'Invalid JSON body' } }];\n}\n\nconst raw = JSON.stringify(body);\nconst rawLen = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(raw).length : raw.length;\nif (rawLen > MAX_BODY_BYTES) {\n  return [{ json: { _valid: false, error: 'Payload too large' } }];\n}\n\nconst game = typeof body.game === 'string' ? body.game.trim().slice(0, 64) : '';\nconst version = typeof body.version === 'string' ? body.version.trim().slice(0, 32) : '';\n// Od 1.9.2 klient wysyła `session` (UUID sesji, nowy przy każdym uruchomieniu).\n// `install` (trwały UUID ze starszych buildów) przyjmowany przejściowo.\nconst ID_RE = /^[0-9A-Za-z-]{1,64}$/;\nfunction cleanId(value) {\n  if (typeof value !== 'string') return '';\n  const v = value.trim();\n  return ID_RE.test(v) ? v : '';\n}\nconst session = cleanId(body.session);\nconst install = session ? '' : cleanId(body.install);\nif ((body.session !== undefined && !session) || (!session && body.install !== undefined && !install)) {\n  return [{ json: { _valid: false, error: 'Invalid session id' } }];\n}\nconst platform = typeof body.platform === 'string' && body.platform.trim() ? body.platform.trim().slice(0, 32) : 'web';\nconst events = body.events;\n\nif (!game || !(session || install) || !Array.isArray(events) || events.length === 0 || events.length > MAX_EVENTS) {\n  return [{ json: { _valid: false, error: 'Missing required fields or invalid events array' } }];\n}\n\nfunction hashError(msg, src, line) {\n  const input = `${msg}|${src}|${line}`;\n  let h = 0x811c9dc5;\n  for (let i = 0; i < input.length; i++) {\n    h ^= input.charCodeAt(i);\n    h = Math.imul(h, 0x01000193);\n  }\n  return (h >>> 0).toString(16).padStart(8, '0');\n}\n\nconst rows = [];\nfor (const ev of events) {\n  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) {\n    return [{ json: { _valid: false, error: 'Invalid event object' } }];\n  }\n  const name = typeof ev.name === 'string' ? ev.name.trim().slice(0, 64) : '';\n  if (!name) {\n    return [{ json: { _valid: false, error: 'Event name is required' } }];\n  }\n  const tsMs = typeof ev.t === 'number' && Number.isFinite(ev.t) ? ev.t : Date.now();\n  const ts = new Date(tsMs).toISOString();\n  const rawProps = ev.props && typeof ev.props === 'object' && !Array.isArray(ev.props) ? ev.props : {};\n\n  const isError = name === 'error';\n  const cleanProps = {};\n  if (isError) {\n    const msg = String(rawProps.msg || 'Unknown error').slice(0, 500);\n    const src = String(rawProps.src || '').slice(0, 300);\n    const line = Number.isFinite(Number(rawProps.line)) ? Math.trunc(Number(rawProps.line)) : 0;\n    const stack = String(rawProps.stack || '').slice(0, 2048);\n    const hash = typeof rawProps.hash === 'string' && rawProps.hash ? rawProps.hash.slice(0, 32) : hashError(msg, src, line);\n    cleanProps.type = 'error';\n    cleanProps.msg = msg;\n    cleanProps.stack = stack;\n    cleanProps.src = src;\n    cleanProps.line = line;\n    cleanProps.hash = hash;\n  } else {\n    let count = 0;\n    for (const [k, v] of Object.entries(rawProps)) {\n      if (count >= 8) break;\n      const key = String(k).trim().slice(0, 64);\n      if (!key) continue;\n      if (typeof v === 'number' && Number.isFinite(v)) {\n        cleanProps[key] = v;\n        count++;\n      } else if (typeof v === 'string') {\n        cleanProps[key] = v.slice(0, 128);\n        count++;\n      }\n    }\n  }\n\n  rows.push({\n    json: {\n      _valid: true,\n      ts,\n      game,\n      version,\n      session,\n      install,\n      platform,\n      name,\n      propsJson: JSON.stringify(cleanProps),\n      isError,\n      errorHash: cleanProps.hash || '',\n      errorMsg: cleanProps.msg || '',\n      errorSrc: cleanProps.src || '',\n      errorLine: cleanProps.line || 0\n    }\n  });\n}\n\nreturn rows;"
       },
       "id": "cl-tel-validate",
       "name": "Validate & Flatten",
@@ -73,9 +73,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO cl_events (ts, game, version, install, platform, name, props)\nVALUES ($1::timestamptz, $2, $3, $4, $5, $6, $7::jsonb);",
+        "query": "INSERT INTO cl_events (ts, game, version, session, install, platform, name, props)\nVALUES ($1::timestamptz, $2, $3, $4, $5, $6, $7, $8::jsonb);",
         "options": {
-          "queryReplacement": "={{ [$json.ts, $json.game, $json.version, $json.install, $json.platform, $json.name, $json.propsJson] }}"
+          "queryReplacement": "={{ [$json.ts, $json.game, $json.version, $json.session, $json.install, $json.platform, $json.name, $json.propsJson] }}"
         }
       },
       "id": "cl-tel-pg-insert",
@@ -243,7 +243,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH games AS (\n  SELECT DISTINCT game FROM cl_events\n),\ndau AS (\n  SELECT\n    game,\n    jsonb_agg(\n      jsonb_build_object('day', day, 'active_installs', active_installs)\n      ORDER BY day DESC\n    ) AS dau_7d\n  FROM (\n    SELECT\n      game,\n      TO_CHAR(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,\n      COUNT(DISTINCT install)::int AS active_installs\n    FROM cl_events\n    WHERE ts >= NOW() - INTERVAL '7 days'\n    GROUP BY game, TO_CHAR(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD')\n  ) d\n  GROUP BY game\n),\nlevels AS (\n  SELECT\n    game,\n    COALESCE(MAX(level), 0)::int AS max_level,\n    jsonb_agg(\n      jsonb_build_object('level', level, 'installs', installs)\n      ORDER BY level ASC\n    ) AS level_complete\n  FROM (\n    SELECT\n      game,\n      (props->>'level')::int AS level,\n      COUNT(DISTINCT install)::int AS installs\n    FROM cl_events\n    WHERE name = 'level_complete'\n      AND (props->>'level') ~ '^\\d+$'\n    GROUP BY game, (props->>'level')::int\n  ) l\n  GROUP BY game\n),\nerrors AS (\n  SELECT\n    game,\n    jsonb_agg(\n      jsonb_build_object(\n        'hash', error_hash,\n        'msg', msg,\n        'src', src,\n        'line', line,\n        'count', cnt,\n        'installs', installs,\n        'last_seen', last_seen\n      )\n      ORDER BY cnt DESC, last_seen DESC\n    ) AS top_errors\n  FROM (\n    SELECT\n      game,\n      COALESCE(props->>'hash', '') AS error_hash,\n      MAX(COALESCE(props->>'msg', '')) AS msg,\n      MAX(COALESCE(props->>'src', '')) AS src,\n      MAX(CASE WHEN (props->>'line') ~ '^\\d+$' THEN (props->>'line')::int ELSE 0 END) AS line,\n      COUNT(*)::int AS cnt,\n      COUNT(DISTINCT install)::int AS installs,\n      MAX(ts) AS last_seen,\n      ROW_NUMBER() OVER (PARTITION BY game ORDER BY COUNT(*) DESC, MAX(ts) DESC) AS rn\n    FROM cl_events\n    WHERE name = 'error'\n    GROUP BY game, COALESCE(props->>'hash', '')\n  ) e\n  WHERE rn <= 10\n  GROUP BY game\n)\nSELECT COALESCE(\n  jsonb_object_agg(\n    g.game,\n    jsonb_build_object(\n      'dau_7d', COALESCE(d.dau_7d, '[]'::jsonb),\n      'level_complete', COALESCE(l.level_complete, '[]'::jsonb),\n      'max_level', COALESCE(l.max_level, 0),\n      'top_errors', COALESCE(e.top_errors, '[]'::jsonb)\n    )\n  ),\n  '{}'::jsonb\n) AS games\nFROM games g\nLEFT JOIN dau d ON d.game = g.game\nLEFT JOIN levels l ON l.game = g.game\nLEFT JOIN errors e ON e.game = g.game;",
+        "query": "WITH games AS (\n  SELECT DISTINCT game FROM cl_events\n),\ndau AS (\n  SELECT\n    game,\n    jsonb_agg(\n      jsonb_build_object('day', day, 'sessions', sessions)\n      ORDER BY day DESC\n    ) AS dau_7d\n  FROM (\n    SELECT\n      game,\n      TO_CHAR(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,\n      COUNT(DISTINCT COALESCE(NULLIF(session, ''), 'install:' || install))::int AS sessions\n    FROM cl_events\n    WHERE ts >= NOW() - INTERVAL '7 days'\n    GROUP BY game, TO_CHAR(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD')\n  ) d\n  GROUP BY game\n),\nlevels AS (\n  SELECT\n    game,\n    COALESCE(MAX(level), 0)::int AS max_level,\n    jsonb_agg(\n      jsonb_build_object('level', level, 'sessions', sessions)\n      ORDER BY level ASC\n    ) AS level_complete\n  FROM (\n    SELECT\n      game,\n      (props->>'level')::int AS level,\n      COUNT(DISTINCT COALESCE(NULLIF(session, ''), 'install:' || install))::int AS sessions\n    FROM cl_events\n    WHERE name = 'level_complete'\n      AND (props->>'level') ~ '^\\d+$'\n    GROUP BY game, (props->>'level')::int\n  ) l\n  GROUP BY game\n),\nerrors AS (\n  SELECT\n    game,\n    jsonb_agg(\n      jsonb_build_object(\n        'hash', error_hash,\n        'msg', msg,\n        'src', src,\n        'line', line,\n        'count', cnt,\n        'sessions', sessions,\n        'last_seen', last_seen\n      )\n      ORDER BY cnt DESC, last_seen DESC\n    ) AS top_errors\n  FROM (\n    SELECT\n      game,\n      COALESCE(props->>'hash', '') AS error_hash,\n      MAX(COALESCE(props->>'msg', '')) AS msg,\n      MAX(COALESCE(props->>'src', '')) AS src,\n      MAX(CASE WHEN (props->>'line') ~ '^\\d+$' THEN (props->>'line')::int ELSE 0 END) AS line,\n      COUNT(*)::int AS cnt,\n      COUNT(DISTINCT COALESCE(NULLIF(session, ''), 'install:' || install))::int AS sessions,\n      MAX(ts) AS last_seen,\n      ROW_NUMBER() OVER (PARTITION BY game ORDER BY COUNT(*) DESC, MAX(ts) DESC) AS rn\n    FROM cl_events\n    WHERE name = 'error'\n    GROUP BY game, COALESCE(props->>'hash', '')\n  ) e\n  WHERE rn <= 10\n  GROUP BY game\n)\nSELECT COALESCE(\n  jsonb_object_agg(\n    g.game,\n    jsonb_build_object(\n      'dau_7d', COALESCE(d.dau_7d, '[]'::jsonb),\n      'level_complete', COALESCE(l.level_complete, '[]'::jsonb),\n      'max_level', COALESCE(l.max_level, 0),\n      'top_errors', COALESCE(e.top_errors, '[]'::jsonb)\n    )\n  ),\n  '{}'::jsonb\n) AS games\nFROM games g\nLEFT JOIN dau d ON d.game = g.game\nLEFT JOIN levels l ON l.game = g.game\nLEFT JOIN errors e ON e.game = g.game;",
         "options": {}
       },
       "id": "cl-tel-pg-stats",
@@ -271,6 +271,107 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [1140, 560]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 3
+            }
+          ]
+        }
+      },
+      "id": "cl-tel-retention-schedule",
+      "name": "Daily Retention",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 960]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH deleted AS (\n  DELETE FROM cl_events WHERE ts < now() - interval '90 days' RETURNING 1\n)\nSELECT COUNT(*)::int AS deleted_events FROM deleted;",
+        "options": {}
+      },
+      "id": "cl-tel-retention-events",
+      "name": "Delete Events > 90 Days",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [440, 960],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIAL_ID",
+          "name": "Postgres (uzupełnić przy imporcie)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT EXISTS (\n  SELECT 1 FROM information_schema.columns\n  WHERE table_schema = current_schema()\n    AND table_name = 'cl_seen_errors'\n    AND column_name = 'first_seen'\n) AS has_first_seen;",
+        "options": {}
+      },
+      "id": "cl-tel-retention-check",
+      "name": "Has cl_seen_errors.first_seen?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [660, 960],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIAL_ID",
+          "name": "Postgres (uzupełnić przy imporcie)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "first-seen-check",
+              "leftValue": "={{ $json.has_first_seen }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "cl-tel-retention-if",
+      "name": "IF first_seen Exists",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [880, 960]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH deleted AS (\n  DELETE FROM cl_seen_errors WHERE first_seen < now() - interval '90 days' RETURNING 1\n)\nSELECT COUNT(*)::int AS deleted_seen_errors FROM deleted;",
+        "options": {}
+      },
+      "id": "cl-tel-retention-seen-errors",
+      "name": "Delete Seen Errors > 90 Days",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1100, 940],
+      "credentials": {
+        "postgres": {
+          "id": "POSTGRES_CREDENTIAL_ID",
+          "name": "Postgres (uzupełnić przy imporcie)"
+        }
+      }
     }
   ],
   "connections": {
@@ -402,10 +503,57 @@
           }
         ]
       ]
+    },
+    "Daily Retention": {
+      "main": [
+        [
+          {
+            "node": "Delete Events > 90 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Events > 90 Days": {
+      "main": [
+        [
+          {
+            "node": "Has cl_seen_errors.first_seen?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has cl_seen_errors.first_seen?": {
+      "main": [
+        [
+          {
+            "node": "IF first_seen Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF first_seen Exists": {
+      "main": [
+        [
+          {
+            "node": "Delete Seen Errors > 90 Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
   }
 }

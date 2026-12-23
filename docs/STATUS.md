@@ -8,6 +8,21 @@
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
 - [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
+- [x] 1.9.2 – telemetria: wariant A (identyfikator sesji tylko w pamięci) i retencja 90 dni (zgłoszenie #26)
+
+## #26 Telemetria: wariant A (bez trwałego identyfikatora) i retencja 90 dni — [x] zrobione (1.9.2, 2026-12-23)
+
+Zrobione:
+- `src/telemetry.js`: pole `session` (UUID z `randomUUID`, tylko w pamięci, nowy na każdą instancję) zamiast `install`. Kolejka tylko w pamięci: zdarzenia z poprzedniej sesji są odrzucane, bo to prostsze niż zapisywanie `session` w każdym zdarzeniu. Przy starcie usuwane `cl.telemetry.install` i `cl.telemetry.<gra>.queue`.
+- `tools/telemetry.sql`: kolumna `session` (`ADD COLUMN IF NOT EXISTS`), nowe indeksy. `tools/n8n-telemetry.json`: walidacja `session` (przejściowo też `install`), `stats` liczy sesje, retencja 90 dni (Schedule Trigger codziennie o 3:00 → `cl_events` po `ts`, `cl_seen_errors` po `first_seen`, jeśli kolumna istnieje), wyłączone zapisywanie danych wykonań (nagłówki z IP).
+- Testy: `tests/telemetry.test.js` (brak identyfikatora w storage, nowy identyfikator na instancję, sprzątanie starego klucza i kolejki, błędy storage) i `tests/telemetryBackend.test.js` (struktura workflow, kod walidacji uruchamiany w node, gałąź retencji, idempotentność SQL). SQL i zapytania z workflow sprawdzone ręcznie na PGlite (Postgres w WASM): migracja starej bazy z `main` dwa razy, świeża baza dwa razy, insert, stats, retencja.
+- README (sekcja dla polityki prywatności i formularza „Bezpieczeństwo danych”), CHANGELOG. Wersja **1.9.2**, bo 1.9.0 i 1.9.1 rezerwują PR #28 (#23) i #27 (#24).
+
+Zostało:
+- Konflikty przy scalaniu z PR #27 (#24) w `tools/n8n-telemetry.json`, `tools/telemetry.sql`, README i CHANGELOG. Po scaleniu objąć retencją także `cl_seen_alerts` z #24 i zamienić tam `installs` na sesje w `ads_state_7d`.
+- Na serwerze: uruchomić ponownie `tools/telemetry.sql`, zaimportować workflow, **aktywować** go (bez tego harmonogram nie działa) i sprawdzić pierwsze wykonanie retencji. Workflow nie zaimportowano do prawdziwego n8n (brak instancji w tym środowisku).
+- Po ok. 90 dniach od wydania gier z 1.9.2: usunąć akceptację `install` z webhooka i kolumnę `install`.
+- Uzupełnić politykę prywatności i formularz „Bezpieczeństwo danych” w grach przy włączaniu telemetrii.
 
 ## #18 Play Age Signals (Brazylia, ECA Digital): moduł wieku i blokada zakupów dla nieletnich — [x] zrobione (1.8.0, 2026-12-23)
 

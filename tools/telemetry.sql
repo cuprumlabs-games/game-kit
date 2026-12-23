@@ -1,15 +1,28 @@
 -- Cuprum Labs Games: schemat bazy Postgres dla telemetrii (workflow tools/n8n-telemetry.json)
+--
+-- Plik jest idempotentny: można go uruchamiać wielokrotnie, także na istniejącej bazie
+-- (same CREATE ... IF NOT EXISTS / ADD COLUMN IF NOT EXISTS / SET DEFAULT).
+--
+-- Od 1.9.2 (wariant A, zgłoszenie #26) klient wysyła losowy identyfikator SESJI (`session`,
+-- nowy przy każdym uruchomieniu, tylko w pamięci) zamiast trwałego UUID instalacji.
+-- Kolumna `install` zostaje na okres przejściowy dla starszych buildów (nowe wiersze: '').
+-- Retencja: workflow n8n raz dziennie usuwa wiersze starsze niż 90 dni (gałąź „Daily Retention”).
 
 CREATE TABLE IF NOT EXISTS cl_events (
   id BIGSERIAL PRIMARY KEY,
   ts TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   game TEXT NOT NULL,
   version TEXT NOT NULL DEFAULT '',
-  install TEXT NOT NULL,
+  install TEXT NOT NULL DEFAULT '',
+  session TEXT NOT NULL DEFAULT '',
   platform TEXT NOT NULL DEFAULT 'web',
   name TEXT NOT NULL,
   props JSONB NOT NULL DEFAULT '{}'::jsonb
 );
+
+-- Migracja baz sprzed 1.9.2 (tabela już istnieje, więc CREATE TABLE wyżej nic nie zmienia)
+ALTER TABLE cl_events ADD COLUMN IF NOT EXISTS session TEXT NOT NULL DEFAULT '';
+ALTER TABLE cl_events ALTER COLUMN install SET DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_cl_events_game_ts
   ON cl_events (game, ts DESC);
@@ -19,6 +32,13 @@ CREATE INDEX IF NOT EXISTS idx_cl_events_game_name_ts
 
 CREATE INDEX IF NOT EXISTS idx_cl_events_game_install
   ON cl_events (game, install);
+
+CREATE INDEX IF NOT EXISTS idx_cl_events_game_session
+  ON cl_events (game, session);
+
+-- Dla codziennego DELETE ... WHERE ts < now() - interval '90 days'
+CREATE INDEX IF NOT EXISTS idx_cl_events_ts
+  ON cl_events (ts);
 
 CREATE INDEX IF NOT EXISTS idx_cl_events_error_hash
   ON cl_events (game, (props->>'hash'))
@@ -34,3 +54,10 @@ CREATE TABLE IF NOT EXISTS cl_seen_errors (
   line INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (game, error_hash)
 );
+
+CREATE INDEX IF NOT EXISTS idx_cl_seen_errors_first_seen
+  ON cl_seen_errors (first_seen);
+
+-- Retencja 90 dni (wykonuje ją workflow n8n codziennie; ręcznie to samo):
+--   DELETE FROM cl_events WHERE ts < now() - interval '90 days';
+--   DELETE FROM cl_seen_errors WHERE first_seen < now() - interval '90 days';
