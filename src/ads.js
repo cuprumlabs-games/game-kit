@@ -71,8 +71,19 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
           }
         : {};
       await plugin.initialize({ initializeForTesting: config.testing, ...tags });
-      const info = await plugin.requestConsentInfo(policy.admob ? { tagForUnderAgeOfConsent: true } : undefined);
-      if (info.isConsentFormAvailable && info.status === 'REQUIRED') await plugin.showConsentForm();
+    },
+    // UMP consent is separate: a consent error (e.g. no GDPR message in AdMob, account config
+    // not readable yet) must not switch ads off. AdMob then serves limited / non-personalized ads.
+    async consent() {
+      const policy = ageTrack.current;
+      try {
+        const info = await this.plugin.requestConsentInfo(policy.admob ? { tagForUnderAgeOfConsent: true } : undefined);
+        if (info.isConsentFormAvailable && info.status === 'REQUIRED') await this.plugin.showConsentForm();
+        consentError = null;
+      } catch (e) {
+        consentError = errText(e);
+        console.warn('AdMob consent failed', e);
+      }
     },
     async interstitial() {
       await this.plugin.prepareInterstitial(adOptions(this.ids.interstitial));
@@ -94,6 +105,9 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
 
   let impl = onDevice() ? NoAds : Mock;
   let initRun = null;
+  let lastError = null;
+  let consentError = null;
+  const errText = (e) => String(e?.message || e?.errorMessage || e?.code || e || 'error').replace(/\s+/g, ' ').slice(0, 80);
   const d = () => save.data;
 
   async function doInit() {
@@ -101,8 +115,14 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
     const cap = globalThis.Capacitor;
     const plugin = cap?.Plugins?.AdMob;
     const platform = cap?.getPlatform?.();
-    if (!plugin || !config[platform]) { if (onDevice()) console.warn('AdMob unavailable on device', { plugin: !!plugin, platform }); return; }
-    try { await AdMob.init(plugin, platform); impl = AdMob; } catch (e) { console.warn('AdMob init failed', e); }
+    if (!plugin || !config[platform]) {
+      lastError = !plugin ? 'no AdMob plugin' : `no ad ids for ${platform}`;
+      if (onDevice()) console.warn('AdMob unavailable on device', { plugin: !!plugin, platform });
+      return;
+    }
+    try { await AdMob.init(plugin, platform); impl = AdMob; lastError = null; }
+    catch (e) { lastError = `init: ${errText(e)}`; console.warn('AdMob init failed', e); return; }
+    await AdMob.consent();
   }
   // One init at a time; on a device a failed init is retried before the next ad
   // instead of falling back to the mock.
@@ -132,6 +152,12 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
     get isMock() { return impl === Mock; },
     /** True on a device while AdMob is not working (rewarded() resolves false). */
     get unavailable() { return impl === NoAds; },
+    /** Short state for bug reports: "admob", "admob, consent: …", "unavailable: …" or "demo". */
+    get status() {
+      if (impl === Mock) return 'demo';
+      if (impl === NoAds) return `unavailable: ${lastError || 'starting'}`;
+      return consentError ? `admob, consent: ${consentError}` : 'admob';
+    },
     /** Current age policy (see game-kit/age): set at once for a plain value, after the Promise settles otherwise. */
     get agePolicy() { return ageTrack.current; },
     /** Resolves with the final age policy. */
