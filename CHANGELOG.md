@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0 (2026-12-23)
+- **`game-kit/age` (nowy, `src/age.js`)**: Play Age Signals (Brazylia/ECA Digital, ustawa 15.211/2025, i każdy inny kraj z sygnałem). `getAgeSignal()` → `{ status, range: '0-12'|'13-15'|'16-17'|'18+'|null, supervised }`. Nigdy nie rzuca, a w przeglądarce, na iOS, przy błędzie API i po timeoucie zwraca `range: null`. Czysta logika bez DOM: `normalizeAgeSignal`, `rangeFromBounds`, `agePolicy`, `toAgePolicy`, stałe `AGE_STATUS`, `AGE_ERROR_CODE`, `AGE_RANGE_SOURCE`. Eksport też z `game-kit`.
+- **Natywny most Android**: `native/android/AgeSignalsPlugin.java` (plugin Capacitor `AgeSignals`, `requestAgeSignalsAccess` + `checkAgeSignals`, biblioteka `com.google.android.play:age-signals:0.0.6`). Instalator `tools/install-age-signals.mjs` kopiuje plugin, dopisuje zależność, podnosi `minSdkVersion` do 24 i rejestruje plugin w `MainActivity`.
+- **`createStore({ age })`**: dla nieletnich i kont nadzorowanych `buy()` zwraca `{ ok: false, blocked: true }`, a `store.purchasesBlocked` jest `true`. Przywracanie zakupów działa.
+- **`createAds({ age })`**: dla nieletnich `npa: true` w żądaniach reklam oraz `tagForChildDirectedTreatment` (0–12) albo `tagForUnderAgeOfConsent` (13–17), `maxAdContentRating` i UMP `tagForUnderAgeOfConsent`. Reklamy z nagrodą zostają. Dodano `ads.agePolicy`.
+- **`ui.showShop`**: przy `store.purchasesBlocked` produkty mają wyłączony przycisk „Niedostępne” i notkę `shop.purchasesUnavailable`. Nowe teksty `shop.unavailable` i `shop.purchasesUnavailable` (PL/EN).
+- Bez `age` wszystko działa jak w 1.7.0 (wstecznie zgodne). Instrukcja: `docs/AGE-SIGNALS.md`.
+
 ## 1.7.0 (2026-12-23)
 - `game-kit/review` (`createReview`): prośba o ocenę systemowym oknem Google Play In-App Review (`@capacitor-community/in-app-review`) po pozytywnym momencie: progi `minDays: 3`, `minMoments: 5`, `intervalDays: 30`, `maxAsks: 3`, blokada w trakcie rozgrywki i przy otwartym oknie game-kit; web/brak wtyczki/offline = no-op. Stan w `save.data.review` (nowe pole w `KIT_DEFAULTS`). Zgłoszenie #7 zakładało `1.3.0`, numery 1.3–1.6 były już zajęte.
 - `createUI`: `ui.isBusy()`, `ui.openStorePage()` (korzysta z `openStoreUrl` z `game-kit/crosspromo`), wiersz „Oceń grę” w ustawieniach tylko przy poprawnym `game.appId` (`buildStoreUrls(appId)` zwraca adresy), opcja `rate: false`.

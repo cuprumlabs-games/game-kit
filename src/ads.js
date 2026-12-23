@@ -7,6 +7,11 @@
  *   await ads.maybeInterstitial();     // at a natural break (game over, level end)
  *   if (await ads.rewarded()) { ... }  // player chose to watch
  *
+ *   // minors (Play Age Signals, see game-kit/age): pass the signal, a policy or a Promise of either
+ *   const ads = createAds({ config: ADS, save, t, age: getAgeSignal() });
+ *   → under 18 / supervised: non-personalized ads (npa), AdMob tagForChildDirectedTreatment (0-12)
+ *     or tagForUnderAgeOfConsent (13-17), maxAdContentRating; rewarded ads stay available.
+ *
  * config = {
  *   android: { interstitial, rewarded }, ios?: {...},
  *   testing: boolean,                 // Google test ads (build with ADS_TESTING=false for release)
@@ -14,7 +19,12 @@
  * }
  */
 
-export function createAds({ config, save, t = (k) => k }) {
+import { trackAgePolicy } from './age.js';
+
+export function createAds({ config, save, t = (k) => k, age = null }) {
+  const ageTrack = trackAgePolicy(age); // applied at once / as soon as the Promise settles, init() not needed
+  const adOptions = (adId) => ({ adId, isTesting: config.testing, ...(ageTrack.current.admob?.npa ? { npa: true } : {}) });
+
   const Mock = {
     interstitial: () => overlay(false),
     rewarded: () => overlay(true),
@@ -46,17 +56,25 @@ export function createAds({ config, save, t = (k) => k }) {
     async init(plugin, platform) {
       this.plugin = plugin;
       this.ids = config[platform];
-      await plugin.initialize({ initializeForTesting: config.testing });
-      const info = await plugin.requestConsentInfo();
+      const policy = ageTrack.current;
+      const tags = policy.admob
+        ? {
+            tagForChildDirectedTreatment: policy.admob.tagForChildDirectedTreatment,
+            tagForUnderAgeOfConsent: policy.admob.tagForUnderAgeOfConsent,
+            maxAdContentRating: policy.admob.maxAdContentRating
+          }
+        : {};
+      await plugin.initialize({ initializeForTesting: config.testing, ...tags });
+      const info = await plugin.requestConsentInfo(policy.admob ? { tagForUnderAgeOfConsent: true } : undefined);
       if (info.isConsentFormAvailable && info.status === 'REQUIRED') await plugin.showConsentForm();
     },
     async interstitial() {
-      await this.plugin.prepareInterstitial({ adId: this.ids.interstitial, isTesting: config.testing });
+      await this.plugin.prepareInterstitial(adOptions(this.ids.interstitial));
       await this.plugin.showInterstitial();
       return false;
     },
     async rewarded() {
-      await this.plugin.prepareRewardVideoAd({ adId: this.ids.rewarded, isTesting: config.testing });
+      await this.plugin.prepareRewardVideoAd(adOptions(this.ids.rewarded));
       return !!(await this.plugin.showRewardVideoAd());
     },
     privacy() { return this.plugin.showPrivacyOptionsForm(); }
@@ -67,6 +85,7 @@ export function createAds({ config, save, t = (k) => k }) {
 
   return {
     async init() {
+      await ageTrack.ready; // AdMob tags are set once in initialize(), so wait for the signal here
       const cap = globalThis.Capacitor;
       const plugin = cap?.Plugins?.AdMob;
       const platform = cap?.getPlatform?.();
@@ -89,6 +108,10 @@ export function createAds({ config, save, t = (k) => k }) {
     /** Rewarded ads stay available after "remove ads": they're the player's choice. */
     async rewarded() { try { return await impl.rewarded(); } catch { return false; } },
     privacy() { return impl.privacy(); },
-    get isMock() { return impl === Mock; }
+    get isMock() { return impl === Mock; },
+    /** Current age policy (see game-kit/age): set at once for a plain value, after the Promise settles otherwise. */
+    get agePolicy() { return ageTrack.current; },
+    /** Resolves with the final age policy. */
+    ageReady: ageTrack.ready
   };
 }

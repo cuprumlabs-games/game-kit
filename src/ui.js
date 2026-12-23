@@ -494,18 +494,25 @@ export function createUI({
           h('button', { class: 'btn mini', onclick: async () => { if (await ads.rewarded()) { save.addCoins(freeCoinsReward); render(); } else toast(t('ads.unavailable')); } }, t('shop.free'))));
       }
       if (store) {
+        // Play Age Signals: under 18 / supervised → real-money products shown as "Unavailable".
+        const blocked = !!store.purchasesBlocked;
         for (const p of store.products || []) {
           if (p.kind === 'non-consumable' && store.owned(p.id)) continue;
           if (p.entitlement === 'no_ads' && !p.coins && d().noAds) continue;
-          const btn = h('button', { class: 'btn mini gold' }, p.price);
-          store.price(p.id).then((pr) => { btn.textContent = pr; });
-          btn.onclick = async () => {
-            btn.disabled = true;
-            const res = await store.buy(p.id);
-            if (res.ok) { toast(t('shop.bought')); if (p.theme) onTheme?.(themes.find((x) => x.id === d().theme)); }
-            else if (!res.cancelled) toast(t('shop.failed'));
-            render();
-          };
+          const btn = blocked
+            ? h('button', { class: 'btn mini', disabled: true }, t('shop.unavailable'))
+            : h('button', { class: 'btn mini gold' }, p.price);
+          if (!blocked) {
+            store.price(p.id).then((pr) => { btn.textContent = pr; });
+            btn.onclick = async () => {
+              btn.disabled = true;
+              const res = await store.buy(p.id);
+              if (res.ok) { toast(t('shop.bought')); if (p.theme) onTheme?.(themes.find((x) => x.id === d().theme)); }
+              else if (res.blocked) toast(t('shop.purchasesUnavailable'));
+              else if (!res.cancelled) toast(t('shop.failed'));
+              render();
+            };
+          }
           list.append(h('div', { class: `product ${p.badge ? 'featured' : ''}` },
             p.badge ? h('div', { class: 'badge' }, t(`badge.${p.badge}`)) : null,
             h('div', { class: 'p-icon' }, p.icon || '🪙'),
@@ -513,6 +520,7 @@ export function createUI({
             btn));
         }
         list.append(h('button', { class: 'btn ghost', onclick: async () => { const r = await store.restore(); toast(r.ok ? t('shop.restored') : t('shop.failed')); render(); } }, t('shop.restore')));
+        if (blocked) list.append(h('p', { class: 'note' }, t('shop.purchasesUnavailable')));
         if (store.isMock) list.append(h('p', { class: 'note' }, t('shop.mock')));
       }
       return list;

@@ -7,6 +7,7 @@ import { createSave } from '../../../src/save.js';
 import { createI18n } from '../../../src/i18n.js';
 import { createAds } from '../../../src/ads.js';
 import { createStore } from '../../../src/iap.js';
+import { getAgeSignal } from '../../../src/age.js';
 import { createUI, h } from '../../../src/ui.js';
 import { createUpdater } from '../../../src/update.js';
 import { createReview } from '../../../src/review.js';
@@ -35,8 +36,9 @@ i18n.setLang(save.data.settings.lang || i18n.detect());
 const sound = new Sound();
 const haptic = makeHaptics(() => save.data.settings.haptics);
 addEventListener('pointerdown', () => sound.unlock(), { capture: true });
-const ads = createAds({ config: { testing: true }, save, t: i18n.t });
-const store = createStore({ products: PRODUCTS, save });
+const age = getAgeSignal(); // Play Age Signals (Android only; null range in the browser → nothing changes)
+const ads = createAds({ config: { testing: true }, save, t: i18n.t, age });
+const store = createStore({ products: PRODUCTS, save, age });
 const theme = () => THEMES.find((x) => x.id === save.data.theme) || THEMES[0];
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES,
@@ -83,5 +85,7 @@ document.getElementById('splash')?.remove();
 ui.showHome({ title: 'demo', colors: ['#ff4f6d', '#ffd23f', '#22c7ee', '#3ddc84'], best: save.data.best, hasSaved: false,
   onPlay: () => {}, onContinue: () => {}, onShop: () => ui.showShop({ onClose: () => {}, onTheme: () => resize(), refresh: () => hud.refresh() }),
   onSettings: () => ui.showSettings({ onClose: () => {} }) });
+ads.init();   // AdMob + age flags (waits for the age signal)
+store.init(); // RevenueCat on device, mock in the browser
 updater.check();
 if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater, review };
