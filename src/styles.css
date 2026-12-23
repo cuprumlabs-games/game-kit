@@ -36,7 +36,7 @@ button { font-family: inherit; color: inherit; border: 0; cursor: pointer; }
 /* ------------------------------------------------------------- HUD */
 .hud { position: fixed; top: calc(var(--safe-top) + 10px); left: 0; right: 0; display: flex; align-items: flex-start; justify-content: space-between; padding: 0 calc(var(--safe-right) + 14px) 0 calc(var(--safe-left) + 14px); pointer-events: none; z-index: 2; }
 .hud > * { pointer-events: auto; }
-.hud-center { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; }
+.hud-center { position: absolute; left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2); transform: translateX(-50%); text-align: center; pointer-events: none; }
 .hud-best { font-weight: 800; font-size: 15px; color: var(--ink-soft); letter-spacing: .5px; }
 .hud-score { font-weight: 800; font-size: 52px; line-height: 1; text-shadow: 0 3px 0 rgba(0,0,0,.25), 0 0 24px rgba(255,255,255,.25); font-variant-numeric: tabular-nums; }
 .hud-score.bump { animation: bump .22s ease-out; }
@@ -247,7 +247,7 @@ select option { color: #000; }
 
 .gk-coach-bubble {
   position: fixed; pointer-events: auto; z-index: 3;
-  width: min(340px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - var(--safe-left) - var(--safe-right) - 24px));
   padding: 12px 14px 13px; border-radius: 20px;
   background: linear-gradient(170deg, rgba(60, 40, 130, .96), rgba(26, 16, 64, .98));
   border: 1.5px solid rgba(255, 210, 63, .55);

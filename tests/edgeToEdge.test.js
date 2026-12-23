@@ -9,8 +9,9 @@ import {
 import * as kit from '../src/index.js';
 import {
   patchMainActivity, patchAppGradle, patchStyles, patchManifest, patchCapacitorConfig,
-  installEdgeToEdge, ENABLE_CALL, ACTIVITY_DEP
+  installEdgeToEdge, colorsXml, toAndroidXmlColor, parseArgs, ENABLE_CALL, ACTIVITY_DEP
 } from '../tools/install-edge-to-edge.mjs';
+import { PROFILES } from '../tools/screens-edge-to-edge.mjs';
 import { installAgeSignals } from '../tools/install-age-signals.mjs';
 
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
@@ -37,6 +38,8 @@ test('styles.css: HUD, overlays (home, shop, settings, dialogs), toasts and the 
   assert.match(hud, /top: calc\(var\(--safe-top\) \+ 10px\)/);
   assert.match(hud, /var\(--safe-left\)/);
   assert.match(hud, /var\(--safe-right\)/);
+  assert.match(rule('.hud-center'), /left: calc\(50% \+ \(var\(--safe-left\) - var\(--safe-right\)\) \/ 2\)/);
+  assert.match(rule('.gk-coach-bubble'), /width: min\(340px, calc\(100vw - var\(--safe-left\) - var\(--safe-right\) - 24px\)\)/);
   const overlay = rule('.overlay');
   for (const side of ['top', 'right', 'bottom', 'left']) assert.match(overlay, new RegExp(`var\\(--safe-${side}\\)`), `overlay ${side}`);
   assert.match(rule('.toast'), /bottom: calc\(var\(--safe-bottom\) \+ 22px\)/);
@@ -67,6 +70,14 @@ test('patchViewportMeta / hasViewportFitCover', () => {
   assert.match(auto.html, /content='width=device-width,viewport-fit=cover'/);
   const none = patchViewportMeta('<!doctype html><html><head><title>x</title></head></html>');
   assert.match(none.html, /<head>\n<meta name="viewport" content="[^"]*viewport-fit=cover">/);
+  const unquoted = '<head><meta name=viewport content="width=device-width,initial-scale=1"></head>';
+  assert.equal(hasViewportFitCover(unquoted), false);
+  const patchedUnquoted = patchViewportMeta(unquoted);
+  assert.equal(patchedUnquoted.changed, true);
+  assert.equal(hasViewportFitCover(patchedUnquoted.html), true);
+  const unquotedBoth = patchViewportMeta('<head><meta name=viewport content=width=device-width,initial-scale=1></head>');
+  assert.equal(hasViewportFitCover(unquotedBoth.html), true);
+  assert.equal(hasViewportFitCover('<head><meta name=viewport-extra content="viewport-fit=cover"></head>'), false);
   assert.throws(() => patchViewportMeta('<p>no head</p>'), /no <head>/);
 });
 
@@ -94,6 +105,10 @@ test('readSafeInsets: zeros without a DOM, probe values with one; setSafeInsets 
   clearSafeInsets(root);
   assert.equal(props.size, 0);
   assert.equal(setSafeInsets({ top: 1 }, null), false);
+  assert.equal(setSafeInsets(null, root), false);
+  assert.equal(setSafeInsets({ top: Number.NaN, right: Number.POSITIVE_INFINITY }, root), true);
+  assert.equal(props.has(INSET_VARS.top), false);
+  assert.equal(props.has(INSET_VARS.right), false);
 });
 
 test('kit index exports the insets helpers', () => {
@@ -245,4 +260,50 @@ test('installEdgeToEdge patches a Capacitor project (together with install-age-s
 
 test('installEdgeToEdge: missing android/ project', () => {
   assert.throws(() => installEdgeToEdge({ androidDir: join(tmpdir(), 'gk-missing-android'), log: () => {} }), /not found/);
+});
+
+test('installEdgeToEdge: 8-digit CSS alpha -> Android #aarrggbb, values-* style variants, parseArgs', () => {
+  assert.equal(toAndroidXmlColor('#170f38'), '#170f38');
+  assert.equal(toAndroidXmlColor('#170f38cc'), '#cc170f38');
+  assert.match(colorsXml('#170f38cc'), /<color name="cl_window_background">#cc170f38<\/color>/);
+  assert.throws(() => toAndroidXmlColor('red'), /#rrggbb/);
+
+  assert.deepEqual(parseArgs(['my-android', '--bg=#112233']), { androidDir: 'my-android', background: '#112233' });
+  assert.deepEqual(parseArgs(['--bg', '#112233', 'my-android']), { androidDir: 'my-android', background: '#112233' });
+  assert.throws(() => parseArgs(['--bg']), /--bg requires/);
+  assert.throws(() => parseArgs(['--bg', '--other']), /--bg requires/);
+  assert.throws(() => parseArgs(['--bg=']), /--bg= requires/);
+
+  const project = mkdtempSync(join(tmpdir(), 'gk-e2e-var-'));
+  try {
+    const android = join(project, 'android');
+    const javaDir = join(android, 'app', 'src', 'main', 'java', 'pl', 'cuprumlabs', 'demo');
+    const resDir = join(android, 'app', 'src', 'main', 'res');
+    mkdirSync(javaDir, { recursive: true });
+    mkdirSync(join(resDir, 'values'), { recursive: true });
+    mkdirSync(join(resDir, 'values-v27'), { recursive: true });
+    mkdirSync(join(resDir, 'values-night'), { recursive: true });
+    writeFileSync(join(javaDir, 'MainActivity.java'), MAIN);
+    writeFileSync(join(android, 'app', 'build.gradle'), "dependencies {\n    implementation 'x:y:1'\n}\n");
+    writeFileSync(join(resDir, 'values', 'styles.xml'), CAP_STYLES);
+    writeFileSync(join(resDir, 'values-v27', 'styles.xml'), '<resources><style name="AppTheme.NoActionBar"><item name="android:navigationBarColor">#000</item></style></resources>');
+    writeFileSync(join(resDir, 'values-night', 'styles.xml'), '<resources><style name="AppTheme"><item name="android:statusBarColor">#000</item></style></resources>');
+    writeFileSync(join(android, 'app', 'src', 'main', 'AndroidManifest.xml'), '<manifest><application android:label="x"/></manifest>');
+    writeFileSync(join(project, 'capacitor.config.json'), JSON.stringify({ backgroundColor: '#170f38cc' }));
+    writeFileSync(join(project, 'index.html'), '<head><meta name=viewport content="width=device-width"></head>');
+
+    installEdgeToEdge({ androidDir: android, log: () => {} });
+    assert.match(readFileSync(join(resDir, 'values', 'game_kit_edge_to_edge.xml'), 'utf8'), /#cc170f38/);
+    const v27 = readFileSync(join(resDir, 'values-v27', 'styles.xml'), 'utf8');
+    assert.doesNotMatch(v27, /navigationBarColor/);
+    assert.match(v27, /windowBackground/);
+    const night = readFileSync(join(resDir, 'values-night', 'styles.xml'), 'utf8');
+    assert.doesNotMatch(night, /statusBarColor/);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
+test('screens-edge-to-edge exports PROFILES without requiring Playwright at import time', () => {
+  assert.ok(Array.isArray(PROFILES) && PROFILES.length >= 3);
 });

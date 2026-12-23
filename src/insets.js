@@ -58,12 +58,16 @@ export function readSafeInsets(doc = globalThis.document) {
  * the override for that side (back to env() / Capacitor values).
  */
 export function setSafeInsets(insets = {}, root = globalThis.document?.documentElement) {
-  if (!root?.style) return false;
+  if (!root?.style || !insets || typeof insets !== 'object') return false;
   for (const s of INSET_SIDES) {
     if (!(s in insets)) continue;
     const v = insets[s];
     if (v == null) root.style.removeProperty?.(INSET_VARS[s]);
-    else root.style.setProperty(INSET_VARS[s], typeof v === 'number' ? `${Math.max(0, v)}px` : String(v));
+    else if (typeof v === 'number') {
+      if (Number.isFinite(v)) root.style.setProperty(INSET_VARS[s], `${Math.max(0, v)}px`);
+    } else {
+      root.style.setProperty(INSET_VARS[s], String(v));
+    }
   }
   return true;
 }
@@ -73,10 +77,12 @@ export function clearSafeInsets(root = globalThis.document?.documentElement) {
   return setSafeInsets({ top: null, right: null, bottom: null, left: null }, root);
 }
 
+const VIEWPORT_META_RE = /<meta\b[^>]*\bname\s*=\s*(?:["']viewport["']|viewport(?=[\s/>]))[^>]*>/gi;
+
 /** True when the viewport meta tag of `doc` (or an HTML string) has `viewport-fit=cover`. */
 export function hasViewportFitCover(docOrHtml = globalThis.document) {
   if (typeof docOrHtml === 'string') {
-    const tags = docOrHtml.match(/<meta\b[^>]*\bname\s*=\s*["']viewport["'][^>]*>/gi) || [];
+    const tags = docOrHtml.match(VIEWPORT_META_RE) || [];
     return /viewport-fit\s*=\s*cover/i.test(tags[tags.length - 1] || '');
   }
   const metas = docOrHtml?.querySelectorAll?.('meta[name=viewport]');
@@ -91,8 +97,7 @@ export const DEFAULT_VIEWPORT = 'width=device-width,initial-scale=1,maximum-scal
  * after <head>). Returns `{ html, changed }`. Used by tools/install-edge-to-edge.mjs.
  */
 export function patchViewportMeta(html) {
-  const tagRe = /<meta\b[^>]*\bname\s*=\s*["']viewport["'][^>]*>/gi;
-  const tags = html.match(tagRe);
+  const tags = html.match(VIEWPORT_META_RE);
   if (!tags) {
     const head = /<head\b[^>]*>/i.exec(html);
     if (!head) throw new Error('index.html: no <head> and no viewport meta tag');
@@ -101,10 +106,12 @@ export function patchViewportMeta(html) {
   }
   const last = tags[tags.length - 1];
   if (/viewport-fit\s*=\s*cover/i.test(last)) return { html, changed: false };
-  const fixed = last.replace(/\bcontent\s*=\s*(["'])(.*?)\1/i, (all, q, content) => {
+  const fixed = last.replace(/\bcontent\s*=\s*(?:(["'])(.*?)\1|([^\s"'>]+))/i, (all, q, quoted, unquoted) => {
+    const quote = q || '"';
+    const content = quoted ?? unquoted ?? '';
     const parts = content.split(',').map((p) => p.trim()).filter((p) => p && !/^viewport-fit\s*=/i.test(p));
     parts.push('viewport-fit=cover');
-    return `content=${q}${parts.join(',')}${q}`;
+    return `content=${quote}${parts.join(',')}${quote}`;
   });
   if (fixed === last) throw new Error('index.html: viewport meta tag has no content attribute');
   const idx = html.lastIndexOf(last);

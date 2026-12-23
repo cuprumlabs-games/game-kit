@@ -1,0 +1,156 @@
+# Release smoke test of a Cuprum Labs game on an Android emulator (template from game-kit, see
+# README "Test reklam na emulatorze"). Copy to .github/workflows/release-smoke.yml in the game.
+#  - workflow_dispatch (button "Run workflow") and v* tags: release APK (R8, test ads, CL_SMOKE=1)
+#    on an emulator with Google Play Services, via game-kit tools/android-smoke.sh.
+#  - Passes only when the app starts without crash/ANR AND game-kit ads work
+#    (logcat `CL_SMOKE ads=admob` or `admob, consent: …`; `demo` / `unavailable` fail the job).
+#  - The smoke APK is signed with a throwaway key and never goes to Google Play.
+# Needs in the game: game-kit >= 1.10.0, smokeReport({ ads }) from game-kit/smoke, "build" script
+# using game-kit tools/build.js (or defining __CL_SMOKE__ the same way).
+name: Release smoke
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75  # build + up to 2 emulator boots (900 s each) + smoke (~4 min)
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('0.0.{0}-smoke', github.run_number) }}
+      ADS_TESTING: 'true'  # smoke builds use Google test ads only (tools/build.js refuses CL_SMOKE with live ads)
+      CL_SMOKE: '1'
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx cap sync android
+
+      # console.log from the WebView reaches logcat in a release APK only with loggingBehavior
+      # "production"; this edits the synced copy in android/app/src/main/assets, not the game config.
+      - name: Prepare smoke build (console logging, CL_SMOKE check)
+        run: node node_modules/game-kit/tools/smoke-prepare.mjs
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Ephemeral signing key
+        run: |
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/smoke.jks" -storepass smokepass -keypass smokepass -alias smoke -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Release Smoke,O=Cuprum Labs,C=PL"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/smoke.jks" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=smokepass" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=smoke" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=smokepass" >> "$GITHUB_ENV"
+
+      - name: Release APK with R8 and test ads
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Upload Release Smoke APK
+        id: upload-release-smoke-apk
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ github.event.repository.name }}-${{ env.VERSION_NAME }}-release-smoke-apk
+          retention-days: 7
+          path: android/app/build/outputs/apk/release/*.apk
+
+      # Hosted runners may lack room for the emulator's userdata partition ("FATAL | Not enough
+      # space to create userdata partition", need ~7.2 GB, free ~5.9 GB; the pixel_6 profile keeps
+      # a 6 GB data partition, disk-size does not shrink it). A retry cannot fix that.
+      - name: Free disk space for emulator
+        run: |
+          df -h "$HOME"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /usr/local/lib/node_modules/@aws-cdk /opt/hostedtoolcache/CodeQL /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h "$HOME"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Emulator boot on hosted runners is flaky ("Timeout waiting for emulator to boot").
+      # The script touches $SMOKE_STARTED_MARKER once the emulator has booted, so a failure WITH
+      # the marker is a real smoke failure (fails the job) and a failure WITHOUT it is a boot
+      # timeout (retried once on a fresh emulator).
+      - name: Smoke release APK on emulator (attempt 1)
+        id: smoke1
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SMOKE_STARTED_MARKER: ${{ runner.temp }}/smoke-started-1
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash node_modules/game-kit/tools/android-smoke.sh
+
+      - name: Classify smoke attempt 1
+        id: smoke1-result
+        if: steps.smoke1.outcome == 'failure'
+        env:
+          MARKER: ${{ runner.temp }}/smoke-started-1
+        run: |
+          if [ -f "$MARKER" ]; then
+            echo "::error::Smoke test failed after the emulator booted (app or ads problem, not a boot timeout)."
+            exit 1
+          fi
+          echo "::warning::Emulator did not boot in attempt 1; retrying on a fresh emulator."
+          echo "retry=true" >> "$GITHUB_OUTPUT"
+          adb kill-server || true
+          pkill -f qemu-system || true
+          pkill -f '/emulator/emulator' || true
+
+      - name: Smoke release APK on emulator (attempt 2, after boot timeout)
+        if: steps.smoke1-result.outputs.retry == 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash node_modules/game-kit/tools/android-smoke.sh
+
+      - name: Warn on artifact upload failure
+        if: (success() || failure()) && steps.upload-release-smoke-apk.outcome == 'failure'
+        env:
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          {
+            echo "> [!WARNING]"
+            echo "> Artifact upload failed (possibly due to GitHub Actions artifact storage quota). Build and smoke test continued."
+            printf '> - Release Smoke APK (`%s-%s-release-smoke-apk`) was not uploaded.\n' "$REPO_NAME" "$VERSION_NAME"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::Artifact upload failed (check GitHub Actions artifact storage quota)."

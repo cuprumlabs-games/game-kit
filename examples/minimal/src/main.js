@@ -11,6 +11,7 @@ import { getAgeSignal } from '../../../src/age.js';
 import { createUI, h } from '../../../src/ui.js';
 import { createUpdater } from '../../../src/update.js';
 import { createReview } from '../../../src/review.js';
+import { smokeReport } from '../../../src/smoke.js';
 import { Sound, makeHaptics } from '../../../src/audio.js';
 import { FX } from '../../../src/fx.js';
 import { makeBlockSprite } from '../../../src/gfx.js';
@@ -86,6 +87,7 @@ ui.showHome({ title: 'demo', colors: ['#ff4f6d', '#ffd23f', '#22c7ee', '#3ddc84'
   onPlay: () => {}, onContinue: () => {}, onShop: () => ui.showShop({ onClose: () => {}, onTheme: () => resize(), refresh: () => hud.refresh() }),
   onSettings: () => ui.showSettings({ onClose: () => {} }) });
 ads.init();   // AdMob + age flags (waits for the age signal)
+smokeReport({ ads }); // release-smoke build only (CL_SMOKE=1): logcat "CL_SMOKE ads=admob"
 store.init(); // RevenueCat on device, mock in the browser
 updater.check();
 if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater, review };

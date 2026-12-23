@@ -12,6 +12,10 @@
  *   → under 18 / supervised: non-personalized ads (npa), AdMob tagForChildDirectedTreatment (0-12)
  *     or tagForUnderAgeOfConsent (13-17), maxAdContentRating; rewarded ads stay available.
  *
+ *   // telemetry (game-kit/telemetry, optional): after every init() an "ads_state" event { status }
+ *   // with ads.status, once per session and again only when the state changes. No personal data.
+ *   const ads = createAds({ config: ADS, save, t, telemetry });
+ *
  * On a device the browser mock is never used: without AdMob (plugin missing, init failed)
  * interstitials are skipped and rewarded() resolves false, so no reward is given for an ad
  * that was not shown. init() is retried on the next ad request.
@@ -26,7 +30,9 @@
 import { trackAgePolicy } from './age.js';
 import { isNativeApp } from './iap.js';
 
-export function createAds({ config, save, t = (k) => k, age = null, native = isNativeApp }) {
+const MAX_STATE_REPORTS = 5; // per session: a flapping init error cannot flood telemetry
+
+export function createAds({ config, save, t = (k) => k, age = null, native = isNativeApp, telemetry = null }) {
   const onDevice = () => (typeof native === 'function' ? native() : !!native);
   const ageTrack = trackAgePolicy(age); // applied at once / as soon as the Promise settles, init() not needed
   const adOptions = (adId) => ({ adId, isTesting: config.testing, ...(ageTrack.current.admob?.npa ? { npa: true } : {}) });
@@ -126,10 +132,31 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
   }
   // One init at a time; on a device a failed init is retried before the next ad
   // instead of falling back to the mock.
-  const init = () => (initRun = initRun || doInit().finally(() => { initRun = null; }));
+  const init = () => (initRun = initRun || doInit().finally(() => { initRun = null; reportState(); }));
+
+  // "ads_state" telemetry: the first state of the session, then only real changes
+  // (e.g. a retried init finally worked). Retries with the same result send nothing.
+  let reportedState = null;
+  let stateReports = 0;
+  function reportState() {
+    if (typeof telemetry?.track !== 'function') return;
+    const status = currentStatus();
+    if (status === reportedState || stateReports >= MAX_STATE_REPORTS) return;
+    try {
+      if (telemetry.track('ads_state', { status }) === false) return; // disabled / daily limit: try again later
+      reportedState = status;
+      stateReports++;
+    } catch (e) { console.warn('ads_state telemetry failed', e); }
+  }
+
+  function currentStatus() {
+    if (impl === Mock) return 'demo';
+    if (impl === NoAds) return `unavailable: ${lastError || 'starting'}`;
+    return consentError ? `admob, consent: ${consentError}` : 'admob';
+  }
   const ensure = async () => { if (impl === NoAds) await init(); };
 
-  return {
+  const api = {
     init,
     /** Paced so ads never feel spammy; skipped after "remove ads". */
     async maybeInterstitial() {
@@ -153,14 +180,13 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
     /** True on a device while AdMob is not working (rewarded() resolves false). */
     get unavailable() { return impl === NoAds; },
     /** Short state for bug reports: "admob", "admob, consent: …", "unavailable: …" or "demo". */
-    get status() {
-      if (impl === Mock) return 'demo';
-      if (impl === NoAds) return `unavailable: ${lastError || 'starting'}`;
-      return consentError ? `admob, consent: ${consentError}` : 'admob';
-    },
+    get status() { return currentStatus(); },
     /** Current age policy (see game-kit/age): set at once for a plain value, after the Promise settles otherwise. */
     get agePolicy() { return ageTrack.current; },
     /** Resolves with the final age policy. */
     ageReady: ageTrack.ready
   };
+  // Bug reports read the state even when a game wraps the ads object in its own gate.
+  try { globalThis.__clAds = api; } catch { /* frozen global */ }
+  return api;
 }

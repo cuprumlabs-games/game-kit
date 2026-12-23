@@ -10,11 +10,16 @@
  *   telemetry.track('session_start');
  *   telemetry.track('level_complete', { level: 3, moves: 14, score: 420 });
  *
- * Bez danych osobowych i identyfikatora reklamowego — tylko losowy UUID instalacji
- * w localStorage. Brak endpointu lub enabled:false wyłącza jakąkolwiek wysyłkę.
+ * Bez danych osobowych, identyfikatora reklamowego ani identyfikatora urządzenia.
+ * Jedyny identyfikator to losowy UUID sesji (`session`), trzymany tylko w pamięci
+ * i nowy przy każdym uruchomieniu (wariant A, zgłoszenie #26). Kolejka zdarzeń też
+ * jest tylko w pamięci: zdarzenia niewysłane do zamknięcia aplikacji przepadają.
+ * W localStorage zostaje wyłącznie dzienny licznik limitu `{ day, count }`.
+ * Brak endpointu lub enabled:false wyłącza jakąkolwiek wysyłkę.
  */
 
-const INSTALL_KEY = 'cl.telemetry.install';
+/** Klucz trwałego UUID instalacji ze starszych buildów (do 1.9.1): usuwany przy starcie. */
+export const LEGACY_INSTALL_KEY = 'cl.telemetry.install';
 const MAX_BATCH = 50;
 const MAX_QUEUE = 200;
 const MAX_DAILY = 500;
@@ -58,14 +63,8 @@ function generateUuid() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function getOrCreateInstallId(storage) {
-  try {
-    const existing = storage?.getItem?.(INSTALL_KEY);
-    if (existing && typeof existing === 'string') return existing;
-  } catch { /* ignore */ }
-  const id = generateUuid();
-  try { storage?.setItem?.(INSTALL_KEY, id); } catch { /* ignore */ }
-  return id;
+function removeKey(storage, key) {
+  try { storage?.removeItem?.(key); } catch { /* ignore */ }
 }
 
 function truncateUtf8(str, maxBytes) {
@@ -139,11 +138,20 @@ export function createTelemetry({
 } = {}) {
   const cleanEndpoint = typeof endpoint === 'string' ? endpoint.trim() : '';
   const active = Boolean(enabled && cleanEndpoint);
+  const storage = safeStorage(storageOverride);
+  const gameName = String(game || '').slice(0, MAX_NAME_LEN);
+  const prefix = `cl.telemetry.${gameName || 'default'}`;
+
+  // Sprzątanie po starszych buildach (także przy wyłączonej telemetrii): trwały UUID
+  // instalacji i kolejka offline. Zdarzenia z poprzedniej sesji są odrzucane,
+  // a nie wysyłane z nowym `session`.
+  removeKey(storage, LEGACY_INSTALL_KEY);
+  removeKey(storage, `${prefix}.queue`);
 
   if (!active) {
     return {
       enabled: false,
-      install: null,
+      session: null,
       get queueLength() { return 0; },
       track() { return false; },
       async flush() { return false; },
@@ -151,28 +159,22 @@ export function createTelemetry({
     };
   }
 
-  const storage = safeStorage(storageOverride);
   const fetchFn = fetchOverride !== undefined ? fetchOverride : globalThis.fetch?.bind(globalThis);
   const beaconFn = sendBeaconOverride !== undefined
     ? sendBeaconOverride
     : globalThis.navigator?.sendBeacon?.bind(globalThis.navigator);
 
-  const gameName = String(game || '').slice(0, MAX_NAME_LEN);
   const gameVersion = String(version || '').slice(0, 32);
-  const install = getOrCreateInstallId(storage);
+  // Nowy identyfikator przy każdej instancji, nigdy nie trafia do storage.
+  const session = generateUuid();
   const platform = (() => {
     const p = capacitor?.getPlatform?.();
     return typeof p === 'string' && p ? p : 'web';
   })();
 
-  const prefix = `cl.telemetry.${gameName || 'default'}`;
-  const queueKey = `${prefix}.queue`;
   const dailyKey = `${prefix}.daily`;
 
-  const storedQueue = readJson(storage, queueKey, []);
-  const queue = Array.isArray(storedQueue)
-    ? storedQueue.filter((e) => e && typeof e.name === 'string' && typeof e.t === 'number').slice(-maxQueue)
-    : [];
+  const queue = [];
 
   let dailyState = readJson(storage, dailyKey, { day: '', count: 0 });
   if (!dailyState || typeof dailyState.day !== 'string' || typeof dailyState.count !== 'number') {
@@ -195,10 +197,6 @@ export function createTelemetry({
     return dailyState;
   }
 
-  function persistQueue() {
-    writeJson(storage, queueKey, queue);
-  }
-
   function enqueue(name, props) {
     if (destroyed) return false;
     const daily = getDailyState();
@@ -208,7 +206,6 @@ export function createTelemetry({
 
     queue.push({ t: now(), name, props });
     while (queue.length > maxQueue) queue.shift();
-    persistQueue();
     return true;
   }
 
@@ -247,7 +244,7 @@ export function createTelemetry({
     const payload = JSON.stringify({
       game: gameName,
       version: gameVersion,
-      install,
+      session,
       platform,
       events: batch
     });
@@ -264,7 +261,6 @@ export function createTelemetry({
       }
       if (sent) {
         queue.splice(0, batch.length);
-        persistQueue();
         return true;
       }
     }
@@ -281,7 +277,6 @@ export function createTelemetry({
         });
         if (!res || !res.ok) return false;
         queue.splice(0, batch.length);
-        persistQueue();
         return true;
       } catch {
         return false;
@@ -374,7 +369,7 @@ export function createTelemetry({
 
   return {
     enabled: true,
-    install,
+    session,
     get queueLength() { return queue.length; },
     track,
     flush,

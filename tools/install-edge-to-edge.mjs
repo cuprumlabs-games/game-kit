@@ -118,7 +118,7 @@ export function patchAppGradle(text) {
 export function patchStyles(text) {
   let out = text;
   for (const name of DEPRECATED_THEME_ITEMS) {
-    const re = new RegExp(`^[ \\t]*<item\\s+name="${name.replace('.', '\\.')}"[^>]*>[\\s\\S]*?</item>[ \\t]*\\n?`, 'gm');
+    const re = new RegExp(`[ \\t]*<item\\s+name="${name.replace('.', '\\.')}"[^>]*>[\\s\\S]*?</item>[ \\t]*\\n?`, 'g');
     out = out.replace(re, '');
   }
   const style = /(<style\s+name="AppTheme\.NoActionBar"[^>]*>)([\s\S]*?)(\n?[ \t]*<\/style>)/.exec(out);
@@ -130,12 +130,22 @@ export function patchStyles(text) {
   return { text: out, changed: out !== text };
 }
 
+/** Converts CSS #rrggbb / #rrggbbaa (as used by Capacitor) to Android XML #rrggbb / #aarrggbb. */
+export function toAndroidXmlColor(bg) {
+  if (typeof bg !== 'string' || !/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(bg)) {
+    throw new Error(`background color must be #rrggbb or #rrggbbaa, got "${bg}"`);
+  }
+  if (bg.length === 9) return `#${bg.slice(7, 9)}${bg.slice(1, 7)}`;
+  return bg;
+}
+
 export function colorsXml(bg = DEFAULT_BACKGROUND) {
+  const xmlColor = toAndroidXmlColor(bg);
   return [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<!-- game-kit install-edge-to-edge: shown behind the system bars when Capacitor pads the WebView. -->',
     '<resources>',
-    `    <color name="${BG_COLOR_NAME}">${bg}</color>`,
+    `    <color name="${BG_COLOR_NAME}">${xmlColor}</color>`,
     '</resources>',
     ''
   ].join('\n');
@@ -195,6 +205,14 @@ function patchFile(path, fn, log, label, warnings) {
   return res.changed;
 }
 
+function findStylesFiles(resDir) {
+  if (!existsSync(resDir)) return [];
+  const dirs = readdirSync(resDir)
+    .filter((d) => /^values(?:-.+)?$/.test(d) && statSync(join(resDir, d)).isDirectory())
+    .sort((a, b) => (a === 'values' ? -1 : b === 'values' ? 1 : a.localeCompare(b)));
+  return dirs.map((d) => ({ dir: d, path: join(resDir, d, 'styles.xml') })).filter((x) => existsSync(x.path));
+}
+
 export function installEdgeToEdge({ androidDir = 'android', background, log = console.log } = {}) {
   const root = resolve(androidDir);
   const project = dirname(root);
@@ -220,17 +238,21 @@ export function installEdgeToEdge({ androidDir = 'android', background, log = co
   }
 
   const bg = background || capConfig?.android?.backgroundColor || capConfig?.backgroundColor || DEFAULT_BACKGROUND;
-  if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(bg)) throw new Error(`background color must be #rrggbb, got "${bg}"`);
+  const colorsText = colorsXml(bg);
   const colors = join(root, COLORS_REL);
   mkdirSync(dirname(colors), { recursive: true });
-  const colorsText = colorsXml(bg);
   const colorsChanged = !existsSync(colors) || readFileSync(colors, 'utf8') !== colorsText;
   if (colorsChanged) writeFileSync(colors, colorsText);
-  log(`${colorsChanged ? '✔ updated' : '· ok     '} res/values/game_kit_edge_to_edge.xml (${bg})`);
+  log(`${colorsChanged ? '✔ updated' : '· ok     '} res/values/game_kit_edge_to_edge.xml (${toAndroidXmlColor(bg)})`);
 
-  const styles = join(root, 'app', 'src', 'main', 'res', 'values', 'styles.xml');
-  if (existsSync(styles)) patchFile(styles, patchStyles, log, 'res/values/styles.xml (bar items, windowBackground)', warnings);
-  else warnings.push('res/values/styles.xml not found: set android:windowBackground of the app theme by hand.');
+  const resDir = join(root, 'app', 'src', 'main', 'res');
+  const stylesFiles = findStylesFiles(resDir);
+  if (!existsSync(join(resDir, 'values', 'styles.xml'))) {
+    warnings.push('res/values/styles.xml not found: set android:windowBackground of the app theme by hand.');
+  }
+  for (const { dir, path } of stylesFiles) {
+    patchFile(path, patchStyles, log, `res/${dir}/styles.xml (bar items, windowBackground)`, warnings);
+  }
 
   const manifest = join(root, 'app', 'src', 'main', 'AndroidManifest.xml');
   if (existsSync(manifest)) patchFile(manifest, patchManifest, log, 'AndroidManifest.xml (appCategory="game")', warnings);
@@ -247,11 +269,22 @@ export function installEdgeToEdge({ androidDir = 'android', background, log = co
   return { mainActivity: main, warnings };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const out = { androidDir: 'android', background: undefined };
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--bg') out.background = argv[++i];
-    else if (!argv[i].startsWith('--')) out.androidDir = argv[i];
+    const a = argv[i];
+    if (a === '--bg') {
+      const val = argv[i + 1];
+      if (!val || val.startsWith('--')) throw new Error('--bg requires a color value (e.g. --bg #0d0a24)');
+      out.background = val;
+      i += 1;
+    } else if (a.startsWith('--bg=')) {
+      const val = a.slice(5);
+      if (!val) throw new Error('--bg= requires a color value (e.g. --bg=#0d0a24)');
+      out.background = val;
+    } else if (!a.startsWith('--')) {
+      out.androidDir = a;
+    }
   }
   return out;
 }

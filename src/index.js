@@ -14,3 +14,4 @@ export * from './review.js';
 export * from './crosspromo.js';
 export * from './age.js';
 export * from './insets.js';
+export * from './smoke.js';

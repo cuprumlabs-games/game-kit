@@ -18,13 +18,7 @@ import { createRequire } from 'node:module';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
-const args = process.argv.slice(2);
-const arg = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
-const outDir = resolve(arg('--out', join(ROOT, 'docs', 'screens')));
-const pwPath = arg('--playwright', process.env.PLAYWRIGHT_PATH || 'playwright');
-
 const require = createRequire(import.meta.url);
-const { chromium } = require(pwPath.startsWith('.') || pwPath.startsWith('/') ? resolve(pwPath) : pwPath);
 
 /** CSS px, like a Pixel-class phone at 2.625 dpr. */
 export const PROFILES = [
@@ -110,7 +104,12 @@ async function scene(page, name) {
   await page.waitForTimeout(450);
 }
 
-export async function run() {
+export async function run(argv = process.argv.slice(2)) {
+  const arg = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+  const outDir = resolve(arg('--out', join(ROOT, 'docs', 'screens')));
+  const pwPath = arg('--playwright', process.env.PLAYWRIGHT_PATH || 'playwright');
+  const { chromium } = require(pwPath.startsWith('.') || pwPath.startsWith('/') ? resolve(pwPath) : pwPath);
+
   const example = join(ROOT, 'examples', 'minimal');
   execFileSync(process.execPath, [join(ROOT, 'tools', 'build.js')], { cwd: example, stdio: 'inherit' });
   // http, not file:// (localStorage is blocked on file:// in Chromium)
