@@ -5,6 +5,7 @@
  */
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { hasViewportFitCover } from '../src/insets.js';
 
 const watch = process.argv.includes('--watch');
 // App version: VERSION_NAME from CI (1.0.<run> / tag), else the game's package.json.
@@ -20,6 +21,7 @@ if (smoke && process.env.ADS_TESTING === 'false') {
 if (smoke) console.log('smoke build: game-kit/smoke reports CL_SMOKE lines');
 mkdirSync('dist', { recursive: true });
 
+let warnedViewport = false;
 const inline = {
   name: 'inline-html',
   setup(build) {
@@ -30,6 +32,10 @@ const inline = {
       const html = readFileSync('index.html', 'utf8')
         .replace('<!--STYLE-->', () => `<style>${css}</style>`)
         .replace('<!--SCRIPT-->', () => `<script>${js.replace(/<\/script/g, '<\\/script')}</script>`);
+      if (!warnedViewport && !hasViewportFitCover(html)) {
+        warnedViewport = true;
+        console.warn('! index.html: viewport meta tag without viewport-fit=cover, safe-area insets (edge-to-edge) will be 0. Run game-kit/tools/install-edge-to-edge.mjs');
+      }
       // marker for tools/smoke-prepare.mjs: this dist/ comes from a CL_SMOKE=1 build
       const out = smoke ? html.replace(/<head>/i, '<head>\n<meta name="cl-smoke" content="1">') : html;
       writeFileSync('dist/index.html', out);

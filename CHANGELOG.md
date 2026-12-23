@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.0 (2026-12-23)
+- **Wyświetlanie bez ramki (Android 15+, zgłoszenie #31).** `styles.css`: nowe zmienne `--cl-inset-top/right/bottom/left` = `max(env(safe-area-inset-*), var(--safe-area-inset-*))`, czyli `env()` albo wartości, które Capacitor 8 `SystemBars` liczy z `WindowInsetsCompat` dla WebView < 140. `--safe-top/bottom` to teraz aliasy, doszły `--safe-left/right`. HUD (pauza, monety, wyśrodkowany wynik `.hud-center`), nakładki (ekran startowy, sklep, ustawienia, pauza, koniec gry, zgłoszenie błędu, aktualizacja, „Nasze gry”), toasty, dymek samouczka (`.gk-coach-bubble`) i atrapa reklamy uwzględniają marginesy ze wszystkich czterech stron (wcięcie w poziomie, 3 przyciski z boku). Toast i `.hud-center` są wyśrodkowane w bezpiecznym obszarze, toast skraca się wielokropkiem.
+- **`game-kit/insets` (nowy, `src/insets.js`)**: `readSafeInsets()`, `setSafeInsets()`, `clearSafeInsets()`, `hasViewportFitCover()`, `patchViewportMeta()`, `INSET_VARS`. Eksport też z `game-kit`.
+- **Samouczek**: dymek omija paski: domyślne `safeTop`/`safeBottom` = 12 px + margines, nowe `safeLeft`/`safeRight` w `computeBubblePosition`. Jawne `safeTop`/`safeBottom` działają jak dotąd.
+- **`tools/install-edge-to-edge.mjs` (nowy)**: `EdgeToEdge.enable(this, SystemBarStyle.dark(TRANSPARENT), …)` w `MainActivity` po `super.onCreate`, zakomentowanie jednolinijkowych wywołań wycofanych API (`setStatusBarColor`, `setNavigationBarColor`, `layoutInDisplayCutoutMode`…), `androidx.activity` w `app/build.gradle`, usunięcie wycofanych atrybutów pasków ze `styles.xml` (także z wariantów `values-v*`/`values-night`), `android:windowBackground` w kolorze gry, `android:appCategory="game"`, `SystemBars.style = "DARK"` i `initialViewportFitValueHint = "cover"` w `capacitor.config.json`, `viewport-fit=cover` w `index.html`. Można uruchamiać wiele razy, działa razem z `install-age-signals.mjs`.
+- `tools/build.js` ostrzega, gdy `index.html` nie ma `viewport-fit=cover`.
+- `tools/screens-edge-to-edge.mjs` (`npm run screens:edge`): zrzuty przykładu z symulowanymi paskami (gesty + punch-hole, 3 przyciski + notch, poziomo) i kontrola, że nic klikalnego nie wchodzi pod paski. Zrzuty w `docs/screens/`.
+- Opis bibliotek zewnętrznych, dużych ekranów (Android 16) i testu na emulatorze: `docs/EDGE-TO-EDGE.md`.
+- Gry: podbić zależność, uruchomić instalator, przejrzeć własny CSS (`var(--safe-*)` zamiast `env()`, także lewa i prawa strona) i układ canvasa (`readSafeInsets()`). Osobne zadania w repozytoriach gier.
+
 ## 1.10.0 (2026-12-23)
 - **Wspólny test reklam na emulatorze (`release-smoke`, zgłoszenie #25).** Każda gra może sprawdzić w CI, że reklamy z game-kit naprawdę działają w buildzie release. Błąd „Reklama · demo” z 23.12 przeszedł niezauważony, bo reklamy w smoke ładował tylko Hexpile, i to z pominięciem kroku zgody.
 - **`game-kit/smoke` (nowy, `src/smoke.js`)**: `smokeReport({ ads })` wypisuje `CL_SMOKE ads=<ads.status>` po zakończeniu `ads.init()`, `adsSmokeVerdict(status)` (sukces: `admob`, `admob, consent: …`; porażka: `demo`, `unavailable: …`), `isSmokeBuild()`. Działa tylko w buildzie `CL_SMOKE=1`, w każdym innym buildzie to no-op.

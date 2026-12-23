@@ -9,6 +9,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | ads | `game-kit/ads` | `createAds({ config, save, t, telemetry? })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce, stan reklam w telemetrii |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
+| insets | `game-kit/insets` | bezpieczne marginesy (edge-to-edge, Android 15+): `readSafeInsets()`, zmienne CSS `--cl-inset-*`, instalator `tools/install-edge-to-edge.mjs` ([docs/EDGE-TO-EDGE.md](docs/EDGE-TO-EDGE.md)) |
 | age | `game-kit/age` | `getAgeSignal()`: Play Age Signals (Brazylia/ECA Digital i inne kraje): przedział wieku z Google Play, blokada zakupów i reklamy niespersonalizowane dla nieletnich ([docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md)) |
 | crosspromo | `game-kit/crosspromo` | `createCrossPromo({ save, i18n, currentAppId })`: kafelek „Inne gry Cuprum Labs” i lista „Nasze gry” (offline, lista w `game-kit/games.json`) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
@@ -75,6 +76,23 @@ i18n.setLang(save.data.settings.lang || i18n.detect());
 - Klucze gry nadpisują klucze game-kit. Brakujący klucz gry bierze się z `fallback`.
 - `src/games.json` ma opisy gier w `de`, `es`, `pt`. Nazwy gier zostają angielskie (Słowiak to poza polskim „Wordrift”), a Pasjans ma „Solitär” / „Solitario” / „Paciência”.
 - Test `tests/i18n.test.js` pilnuje, że każdy klucz z `en` ma niepusty odpowiednik z tymi samymi `{zmiennymi}` w `pl`, `de`, `es` i `pt`, oraz długości etykiet na wąskich przyciskach. Nowy klucz w `strings.js` trzeba więc dopisać we wszystkich pięciu językach.
+
+## Wyświetlanie bez ramki i bezpieczne marginesy (`game-kit/insets`, od 1.11.0)
+
+Od Androida 15 (`targetSdk` ≥ 35) gra jest rysowana pod paskiem stanu, wcięciem aparatu i paskiem nawigacji. Szczegóły, lista bibliotek i duże ekrany: [docs/EDGE-TO-EDGE.md](docs/EDGE-TO-EDGE.md).
+
+- **CSS**: `--cl-inset-top/right/bottom/left` (większa z `env(safe-area-inset-*)` i `--safe-area-inset-*` z Capacitor 8 `SystemBars`). Stare `--safe-top/bottom` działają, doszły `--safe-left/right`. HUD, wszystkie nakładki, toasty i atrapa reklamy trzymają się ich same. We własnym CSS gry używaj `var(--safe-*)` zamiast gołego `env()`, także dla lewej i prawej strony.
+- **`index.html` gry** musi mieć `viewport-fit=cover` (bez tego `env()` daje 0, `build.js` ostrzega):
+  `<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">`
+- **Canvas**: `import { readSafeInsets } from 'game-kit/insets'` → `{ top, right, bottom, left }` w px, np. przy `resize`, żeby plansza nie wchodziła pod paski. `setSafeInsets({ top: 48, bottom: 48 })` symuluje paski w przeglądarce.
+- **Samouczek**: dymek sam omija paski (domyślne `safeTop`/`safeBottom` = 12 px + margines).
+- **Android** (raz w każdej grze, potem `npx cap sync android`):
+  ```bash
+  node node_modules/game-kit/tools/install-edge-to-edge.mjs   # [androidDir=android] [--bg '#0d0a24']
+  ```
+  `EdgeToEdge.enable` z przezroczystymi paskami i jasnymi ikonami w `MainActivity`, usunięcie wycofanych atrybutów pasków z `styles.xml`, `windowBackground` w kolorze gry, `android:appCategory="game"` (Android 16 zostawia grom blokadę orientacji na tabletach), `SystemBars.style = "DARK"` w `capacitor.config.json`, `viewport-fit=cover` w `index.html`.
+- **Czego nie zmienimy**: wywołania wycofanych API w Google Mobile Ads, Unity Ads, `core-splashscreen` i w samym `androidx.activity.EdgeToEdge` (na API < 35). Capacitor 8 i nasz kod natywny ich nie używają. Nie dodawaj `@capacitor/status-bar` (jego `setBackgroundColor` nic nie robi na Androidzie 15+).
+- **Sprawdzenie**: `npm run screens:edge -- --playwright <ścieżka>/node_modules/playwright` robi zrzuty z symulowanymi paskami (`docs/screens/`) i kończy się błędem, jeśli coś klikalnego wchodzi pod pasek. Na emulatorze API 35: wycięcie (Opcje programisty), gesty i 3 przyciski.
 
 ## Wiek gracza: Play Age Signals (`game-kit/age`, od 1.8.0)
 
@@ -438,8 +456,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.10.0`).
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.10.0`).
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.10.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.11.0`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

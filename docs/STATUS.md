@@ -8,7 +8,29 @@
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
 - [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
+- [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
+- [x] 1.9.1 – status reklam w zgłoszeniu błędu przez wrappery gier (#33)
+- [x] 1.9.2 – telemetria: wariant A (identyfikator sesji tylko w pamięci) i retencja 90 dni (zgłoszenie #26)
+- [x] 1.9.3 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
 - [x] 1.10.0 – wspólny test reklam na emulatorze `release-smoke` (zgłoszenie #25)
+- [x] 1.11.0 – wyświetlanie bez ramki (edge-to-edge, Android 15+) i bezpieczne marginesy (zgłoszenie #31)
+
+## #31 Android 15: edge-to-edge i bezpieczne marginesy — [x] zrobione (1.11.0, 2026-12-23)
+
+Zrobione:
+- Przegląd API (źródła Capacitor 8.6.3 i `@capacitor-community/admob` 8.5.1 w `node_modules` Hexpile, MainActivity Snapbloka/Hexpile/Pourly, `AgeSignalsPlugin.java`). Capacitor i nasz kod nie wywołują `setStatusBarColor`, `setNavigationBarColor` ani trybu wcięcia. `SystemBars` w Capacitorze 8 obsługuje `WindowInsetsCompat` sam (przekazuje `env()` albo dodaje padding, wstrzykuje `--safe-area-inset-*`), więc osobny mostek w Javie nie był potrzebny. Pozostałe wywołania są w Google Mobile Ads, Unity Ads, `core-splashscreen` i `androidx.activity.EdgeToEdge` (API < 35), co opisuje tabela w `docs/EDGE-TO-EDGE.md`.
+- CSS: `--cl-inset-*` (`max(env(), --safe-area-inset-*)`), aliasy `--safe-*` ze wszystkich czterech stron. HUD (w tym wyśrodkowanie `.hud-center`), nakładki, toasty, dymek samouczka (`.gk-coach-bubble`) i atrapa reklamy uwzględniają lewą i prawą stronę. `game-kit/insets` (`readSafeInsets`, `setSafeInsets`…). Dymek samouczka omija paski.
+- `tools/install-edge-to-edge.mjs`: `EdgeToEdge.enable` (przezroczyste paski, jasne ikony), `androidx.activity`, czyszczenie `styles.xml` (także `values-v*`/`values-night`), `windowBackground` w kolorze gry (konwersja `#rrggbbaa` → `#aarrggbb` w XML), `appCategory="game"`, `SystemBars.style = "DARK"`, `viewport-fit=cover`. Sprawdzony na kopii projektu Hexpile (diff zgodny z oczekiwaniem). `build.js` ostrzega bez `viewport-fit=cover`.
+- Zrzuty `docs/screens/` (12 scen: gesty + punch-hole, 3 przyciski + notch, poziomo z wcięciem) z automatyczną kontrolą: nic klikalnego nie wchodzi pod paski. **Symulacja w Chromium, nie emulator**: tu nie ma Android SDK, Javy ani KVM.
+- Poprawki po przeglądzie PR #32: scalony `main` (1.10.0), szerokość `.gk-coach-bubble` i wyśrodkowanie `.hud-center` z bezpiecznymi marginesami, brzegowe przypadki `setSafeInsets(null)` / `NaN` i `name=viewport` bez cudzysłowów w `src/insets.js`, warianty `values-*/styles.xml`, konwersja 8-znakowego hex i `--bg=...` w `install-edge-to-edge.mjs`, leniwy `require` Playwrighta w `screens-edge-to-edge.mjs`. `npm test`: 201 ok, 1 pominięty (kompilacja Javy bez JDK). Wersja **1.11.0**.
+
+Co trzeba zmienić w grach (osobne zadania):
+1. Podbić game-kit do commita z 1.11.0, uruchomić `node node_modules/game-kit/tools/install-edge-to-edge.mjs`, przejrzeć diff, `npm run build && npx cap sync android`. Bez instalatora brakuje m.in. `SystemBars.style = "DARK"`: dziś w jasnym motywie telefonu ikony paska stanu są ciemne na ciemnej grze.
+2. Własny CSS gier: `var(--safe-*)` zamiast `env()`, dopisać lewą i prawą stronę tam, gdzie elementy są przypięte do boków (Hexpile `src/styles.css` linie 5, 158, 384, 398; Pourly `.p-top`, `.p-bottom`, `.p-hint`, sonda `.p-safe-probe` → `readSafeInsets()`; Snapblok ma własną kopię starego CSS bez game-kit).
+3. Układ planszy na canvasie liczyć z `readSafeInsets()` przy `resize`.
+4. Duże ekrany (Android 16, `targetSdk 36` mają już Snapblok, Hexpile i Pourly): `appCategory="game"` (instalator) zostawia grom blokadę orientacji. Mimo to sprawdzić tablet/składak w poziomie, bo Play Console dalej pokazuje zalecenie (dla gier tylko informacyjne). Pourly ma `resizeableActivity="true"` i nie ma blokady orientacji, więc tam układ poziomy musi działać.
+5. Zrzuty z emulatora API 35 (gesty, 3 przyciski, wycięcie punch-hole / wysokie) przy pierwszej grze. Zrobić je w CI albo na komputerze z Android SDK. Kryterium akceptacji z #31 („zrzuty z emulatora”) jest spełnione tylko symulacją, patrz wyżej.
+6. Po wydaniu: w Play Console sprawdzić, czy zalecenia „Wyświetlanie bez ramki” i „Wycofane API” wskazują już tylko klasy bibliotek z tabeli w `docs/EDGE-TO-EDGE.md`.
 
 ## #25 Wspólny test reklam na emulatorze (release-smoke) — [x] zrobione (1.10.0, 2026-12-23)
 
@@ -39,7 +61,6 @@ Zostało:
 - Po ok. 90 dniach od wydania gier z 1.9.2: usunąć akceptację `install` z webhooka i kolumnę `install`.
 - Uzupełnić politykę prywatności i formularz „Bezpieczeństwo danych” w grach przy włączaniu telemetrii.
 - [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
-- [x] 1.9.3 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
 
 ## #24 Stan reklam w telemetrii i alert, gdy reklamy w sklepie nie działają — [x] zrobione (1.9.3, 2026-12-23)
 

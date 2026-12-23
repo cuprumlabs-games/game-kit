@@ -11,6 +11,7 @@
 
 import { KIT_STRINGS } from './strings.js';
 import { matchLang, KIT_LANGS } from './i18n.js';
+import { readSafeInsets } from './insets.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -127,16 +128,20 @@ export function computeBubblePosition({
   gap = 14,
   safeTop = 12,
   safeBottom = 12,
+  safeLeft = 0,
+  safeRight = 0,
   avoidRects = []
 } = {}) {
   const vw = Math.max(1, viewportWidth);
   const vh = Math.max(1, viewportHeight);
-  const bw = Math.min(bubbleWidth, Math.max(120, vw - edge * 2));
+  const sl = Math.max(0, safeLeft);
+  const sr = Math.max(0, safeRight);
+  const bw = Math.min(bubbleWidth, Math.max(120, vw - edge * 2 - sl - sr));
   const bh = Math.min(bubbleHeight, Math.max(60, vh - safeTop - safeBottom));
   const minY = Math.max(edge, safeTop);
   const maxY = Math.max(minY, vh - Math.max(edge, safeBottom) - bh);
-  const minX = edge;
-  const maxX = Math.max(minX, vw - edge - bw);
+  const minX = edge + sl;
+  const maxX = Math.max(minX, vw - edge - sr - bw);
 
   const h0 = normalizeRect(hole);
   if (!h0 || h0.w <= 0 || h0.h <= 0) {
@@ -220,8 +225,9 @@ export function createCoachMark(options = {}) {
   const defaultSkip = opts.skipLabel || resolveDefaultSkipLabel(opts.i18n, opts.t);
   const defaultEdge = opts.edge ?? 12;
   const defaultGap = opts.gap ?? 14;
-  const defaultSafeTop = opts.safeTop ?? 12;
-  const defaultSafeBottom = opts.safeBottom ?? 12;
+  // Without explicit safeTop/safeBottom the bubble keeps 12 px clear of the system bars
+  // (edge-to-edge: status bar / cutout on top, gesture or 3-button navigation at the bottom).
+  const readInsets = typeof opts.readInsets === 'function' ? opts.readInsets : readSafeInsets;
 
   let rootEl = null;
   let backdropEl = null;
@@ -503,6 +509,8 @@ export function createCoachMark(options = {}) {
 
     const bw = bubbleEl.offsetWidth || Math.min(340, Math.max(180, vw - defaultEdge * 2));
     const bh = bubbleEl.offsetHeight || 110;
+    let insets = { top: 0, right: 0, bottom: 0, left: 0 };
+    try { insets = { ...insets, ...(readInsets() || {}) }; } catch { /* no DOM: zeros */ }
     const pos = computeBubblePosition({
       hole,
       viewportWidth: vw,
@@ -511,8 +519,10 @@ export function createCoachMark(options = {}) {
       bubbleHeight: bh,
       edge: currentSpec.edge ?? defaultEdge,
       gap: currentSpec.gap ?? defaultGap,
-      safeTop: currentSpec.safeTop ?? defaultSafeTop,
-      safeBottom: currentSpec.safeBottom ?? defaultSafeBottom,
+      safeTop: currentSpec.safeTop ?? opts.safeTop ?? 12 + insets.top,
+      safeBottom: currentSpec.safeBottom ?? opts.safeBottom ?? 12 + insets.bottom,
+      safeLeft: insets.left,
+      safeRight: insets.right,
       avoidRects: Array.isArray(avoid) ? avoid : []
     });
     bubbleEl.style.left = `${pos.x}px`;
