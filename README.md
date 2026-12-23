@@ -9,6 +9,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
+| crosspromo | `game-kit/crosspromo` | `createCrossPromo({ save, i18n, currentAppId })`: kafelek „Inne gry Cuprum Labs” i lista „Nasze gry” (offline, lista w `game-kit/games.json`) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | review | `game-kit/review` | `createReview({ save, ui, plugin, now })`: systemowa prośba o ocenę (Google Play In-App Review) w dobrym momencie, z limitami |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
@@ -112,7 +113,7 @@ const bonus = pick(['undo', 'hint', 'coin'], rnd);
 
 ## Prośba o ocenę w Sklepie Play (`game-kit/review`)
 
-Od wersji `1.6.0` gra może poprosić o ocenę **systemowym oknem Google Play In-App Review** (gracz ocenia bez wychodzenia z gry). Zgłoszenie #7 zakładało numer `1.3.0`, ale ten był już zajęty przez wcześniejsze wydania, więc moduł wychodzi w `1.6.0` (zmiana wstecznie zgodna).
+Od wersji `1.7.0` gra może poprosić o ocenę **systemowym oknem Google Play In-App Review** (gracz ocenia bez wychodzenia z gry). Zgłoszenie #7 zakładało numer `1.3.0`, ale numery 1.3–1.6 były już zajęte przez wcześniejsze wydania, więc moduł wychodzi w `1.7.0` (zmiana wstecznie zgodna).
 
 - **Wybór wtyczki — `@capacitor-community/in-app-review`**: cienka nakładka na oficjalne **Google Play In-App Review API** (Play Core) na Androidzie i `SKStoreReviewController` na iOS, utrzymywana przez organizację Capacitor Community razem z innymi wtyczkami, których używamy; ma jedną metodę `requestReview()`, nie wymaga konfiguracji ani kluczy. `game-kit` nie dodaje jej jako zależności — instaluje ją gra.
 - **Instalacja w grze**:
@@ -146,11 +147,11 @@ Od wersji `1.6.0` gra może poprosić o ocenę **systemowym oknem Google Play In
   - gra była uruchomiona w co najmniej **3 różnych dniach** kalendarzowych (`minDays`; dzień liczy się przy `createReview()` i przy każdym `maybeAsk()`),
   - było co najmniej **5 pozytywnych momentów** (`minMoments`),
   - od ostatniej prośby minęło **≥ 30 dni** (`intervalDays`) i było ich łącznie mniej niż **3** (`maxAsks`, czyli maks. 3 prośby na instalację),
-  - nie trwa rozgrywka (`isPlaying()` albo `maybeAsk({ playing: true })`) i nie jest otwarte żadne okno game-kit (`ui.isBusy()`: overlay, samouczek, coach mark; można też podać własne `isBusy`).
+  - nie trwa rozgrywka (`isPlaying()` albo `maybeAsk({ playing: true })`) i nie jest otwarte żadne okno game-kit (`ui.isBusy()`: overlay, samouczek, coach mark; można też podać własne `isBusy`). `ui.isBusy()` widzi tylko okna otwarte przez `ui.*` (`ui.showPause()`, `ui.createCoachMark()`, `ui.showTutorial()` itd.); `createCoachMark` / `showTutorial` importowane bezpośrednio z `game-kit/ui` nie są śledzone — w grach z `review` używaj wersji z `ui.` albo podaj własne `isBusy`. Wywołuj `maybeAsk()` po zakończeniu rundy (ekran wygranej zamknięty, nowy rekord), nie w trakcie gry.
   Stan jest w `save.data.review` (`days`, `lastDay`, `moments`, `asks`, `lastAsk`, `lastReason`). `review.blocker()` zwraca powód pominięcia (`'days'`, `'moments'`, `'interval'`, `'limit'`, `'playing'`, `'busy'` lub `''`) — przydatne przy testach.
 - **Bez własnego okna „Czy podoba Ci się gra?”**: zasady Google Play zabraniają filtrowania ocen (pytania przed oknem systemowym i kierowania do Sklepu tylko zadowolonych). Używamy wyłącznie okna systemowego. Google sam decyduje, czy je pokazać (ma własne limity), i **nie informuje, czy gracz ocenił** — to normalne, dlatego `maybeAsk()` zwraca jedynie `true`, gdy prośba została przekazana do Google Play.
 - **Web, brak wtyczki, offline, błąd API**: `maybeAsk()` nic nie pokazuje, nie rzuca błędów i nie liczy nieudanej prośby (spróbuje przy kolejnym pozytywnym momencie).
-- **Wiersz „Oceń grę” w Ustawieniach**: pojawia się w `ui.showSettings()`, gdy podano `createUI({ game: { appId } })`. Otwiera stronę gry w Sklepie Play: najpierw `market://details?id=<appId>`, a gdy się nie da — `https://play.google.com/store/apps/details?id=<appId>` (przez `openUrl` z `createUI`, `@capacitor/app-launcher` lub `window.location`). Wyłączenie: `createUI({ rate: false })` albo `ui.showSettings({ rate: false })`. To samo bez ustawień: `ui.openStorePage()`.
+- **Wiersz „Oceń grę” w Ustawieniach**: pojawia się w `ui.showSettings()`, gdy `createUI({ game: { appId } })` dostało poprawny identyfikator aplikacji (`buildStoreUrls(appId)` z `game-kit/crosspromo` zwraca adresy; przy `appId` bez kropki lub z myślnikiem wiersza nie ma). Otwiera stronę gry w Sklepie Play tym samym `openStoreUrl` co crosspromo: na Androidzie najpierw `market://details?id=<appId>`, a gdy się nie da — `https://play.google.com/store/apps/details?id=<appId>`. Kolejność: `openUrl` z `createUI` (tu wywołanie bez wyniku uznajemy za sukces), `@capacitor/app-launcher`, a bez natywnego openera `window.location`. Jeśli natywny opener nie otworzy żadnego adresu, `ui.openStorePage()` zwraca `false` i nie przekierowuje WebView na `market://`. Wyłączenie: `createUI({ rate: false })` albo `ui.showSettings({ rate: false })`. To samo bez ustawień: `ui.openStorePage()`.
 - **Jak sprawdzić na telefonie**:
   1. In-App Review działa **tylko dla instalacji ze Sklepu Play** — debug APK z GitHub Actions ani `adb install` nie pokażą okna.
   2. Najwygodniej: wgraj AAB do **testu wewnętrznego**, zainstaluj grę z linku testera (konto testera bez wcześniejszej recenzji tej gry). Okno w teście wewnętrznym **może się nie pokazać — to normalne** (limity Google, konto już oceniało). Do pewnego sprawdzenia samego okna Google zaleca *Internal app sharing* (tam okno pokazuje się zawsze, a przycisk „Prześlij” jest nieaktywny).
@@ -235,6 +236,30 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
 
+## „Inne gry Cuprum Labs” (`game-kit/crosspromo`)
+
+Od wersji `1.6.0`. Darmowa promocja między grami studia, w całości offline: lista gier leży w paczce (`src/games.json`, import `game-kit/games.json`), ikony to emoji, żadnych obrazków ani zapytań do sieci.
+
+```js
+const ui = createUI({
+  save, i18n, ads, store,
+  game: { name: 'Hexpile', version: '1.2.0', appId: 'pl.cuprumlabs.hexpile' }, // appId WYMAGANY
+  crossPromo: true            // albo obiekt opcji, patrz niżej
+});
+ui.showHome({ ... });         // pod przyciskami mały kafelek: ikona, nazwa, opis, „Zobacz”, „×”
+ui.showSettings({ ... });     // wiersz „Nasze gry” → okno z pełną listą (bez bieżącej gry)
+```
+
+- **`currentAppId` jest wymagany.** `createUI` bierze go z `crossPromo.currentAppId` albo z `game.appId`. Bez niego moduł nie pokazuje nic (pusty kafelek i brak wiersza „Nasze gry”), żeby gra nigdy nie reklamowała samej siebie.
+- **Losowanie**: `pick()` zwraca losową **inną** włączoną grę, nigdy tę samą dwa razy z rzędu (`save.data.crossPromo.lastId`). Gry z `enabled: false` (np. Pasjans przed publikacją) są pomijane. Na ekranie startowym gra jest losowana raz na sesję; powrót do menu pokazuje ten sam kafelek.
+- **„×”** ukrywa kafelek na 7 dni (`save.data.crossPromo.dismissedAt`, `CROSS_PROMO_DISMISS_MS`). Lista w Ustawieniach zostaje dostępna.
+- **Otwieranie sklepu**: na Androidzie najpierw `market://details?id=<appId>`, potem `https://play.google.com/store/apps/details?id=<appId>`. Poza Androidem od razu adres https. Kolejność openerów: `crossPromo.openUrl` (jeśli podany), potem `Capacitor.Plugins.AppLauncher.openUrl`, na końcu `location.href`. Za sukces uznajemy tylko `true` albo `{ completed: true }`; `undefined`, `null` i `{ completed: false }` uruchamiają fallback na https. Gdy natywny opener jest dostępny, ale nie otworzy żadnego adresu (np. brak Sklepu Play), `open()` zwraca `false` i **nie** przechodzi już do `location.href` (żeby WebView nie pokazał błędu `ERR_UNKNOWN_URL_SCHEME` zamiast gry). Bez natywnego openera, przy `location.href`, sprawdzamy po 1,5 s (`fallbackMs`), czy strona nadal jest widoczna; jeśli tak, otwieramy adres https.
+- `openUrl` z `createUI` (używany do `mailto:`) **nie** jest przekazywany do crosspromo, bo nie zwraca wyniku. Własny opener podaj w `crossPromo: { openUrl }`.
+
+Opcje `crossPromo` (obiekt): `currentAppId`, `games` (własna lista), `openUrl(url, urls)`, `android` (wymuszenie platformy), `fallbackMs`, `rng`, `now`. Można też podać gotowy obiekt z `createCrossPromo(...)`. Pojedynczy ekran wyłączysz przez `showHome({ crossPromo: false })` lub `showSettings({ ourGames: false })`.
+
+Nowa gra w sklepie: dopisz wpis do `src/games.json` (`id`, `appId`, `name.pl/en`, `desc.pl/en` do 40 znaków, `accent`, `icon`, `enabled`) i wydaj nową wersję game-kit. Grę przed publikacją oznacz `enabled: false`.
+
 ## Samouczek z podświetleniem (`createCoachMark`, `showTutorial`)
 
 Od wersji `1.5.0` moduł `game-kit/ui` udostępnia wspólny samouczek z podświetleniem (coach mark) i przyciemnieniem z zaokrąglonym wycięciem:
@@ -303,6 +328,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.6.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.7.0`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

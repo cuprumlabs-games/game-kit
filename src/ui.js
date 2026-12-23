@@ -10,6 +10,7 @@
  */
 
 import { createUpdater } from './update.js';
+import { createCrossPromo, openStoreUrl, buildStoreUrls } from './crosspromo.js';
 import { createCoachMark, showTutorial } from './tutorial.js';
 
 export { createCoachMark, showTutorial };
@@ -183,16 +184,6 @@ export function buildBugReportMailto({
   return `${prefix}${encodeURIComponent(body)}`;
 }
 
-/** Play Store URLs for appId (market:// for the Play app, https fallback) or null for an invalid id. */
-export function buildStoreUrls(appId) {
-  const id = String(appId || '').trim();
-  if (!/^[A-Za-z][\w]*(\.[A-Za-z_][\w]*)+$/.test(id)) return null;
-  return {
-    market: `market://details?id=${id}`,
-    web: `https://play.google.com/store/apps/details?id=${id}`
-  };
-}
-
 export function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -221,6 +212,7 @@ export function createUI({
   autoCheck = true,
   updater = null,
   rate = true,
+  crossPromo = null,
   openUrl
 }) {
   const { t } = i18n;
@@ -245,6 +237,35 @@ export function createUI({
       return shop;
     }
   };
+
+  function resolveCrossPromo(opt) {
+    if (!opt) return null;
+    if (typeof opt.pick === 'function' && typeof opt.list === 'function') return opt;
+    const cfg = typeof opt === 'object' ? opt : {};
+    // createUI's openUrl is fire-and-forget (mailto); cross-promo needs a confirming opener,
+    // so it only takes one from its own config: crossPromo: { openUrl }.
+    return createCrossPromo({
+      save,
+      i18n,
+      ...cfg,
+      currentAppId: cfg.currentAppId || game?.appId || ''
+    });
+  }
+  const defaultCrossPromo = resolveCrossPromo(crossPromo);
+  const pickedByPromo = new WeakMap();
+
+  function getSessionPicked(promo) {
+    if (!promo || promo.isDismissed?.()) return null;
+    if (pickedByPromo.has(promo)) {
+      const cached = pickedByPromo.get(promo);
+      if (!cached) return null;
+      const fresh = promo.list?.().find((g) => g.appId === cached.appId);
+      return fresh || cached;
+    }
+    const picked = promo.pick?.() || null;
+    pickedByPromo.set(promo, picked);
+    return picked;
+  }
 
   function scheduleAutoCheck() {
     if (!autoCheck || autoChecked) return;
@@ -327,11 +348,55 @@ export function createUI({
     return hud;
   }
 
-  function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings, showShop: hasShop = true, playLabel, subline } = {}) {
+  function buildCrossPromoTile(promo) {
+    const picked = getSessionPicked(promo);
+    if (!picked) return null;
+    let tile;
+    const openGame = () => promo.open?.(picked);
+    const closeBtn = h('button', {
+      type: 'button',
+      class: 'cp-close',
+      'aria-label': t('crosspromo.dismiss'),
+      onclick: (e) => {
+        e?.stopPropagation?.();
+        promo.dismiss?.();
+        pickedByPromo.delete(promo);
+        tile.remove();
+      }
+    }, '×');
+    const seeBtn = h('button', {
+      type: 'button',
+      class: 'btn mini cp-cta',
+      'aria-label': `${t('crosspromo.see')}: ${picked.name}`,
+      onclick: (e) => {
+        e?.stopPropagation?.();
+        openGame();
+      }
+    }, t('crosspromo.see'));
+    tile = h('div', {
+      class: 'cp-tile',
+      style: `--cp:${picked.accent || '#ffd23f'}`,
+      onclick: (e) => {
+        if (e?.target === closeBtn || closeBtn.contains?.(e?.target)) return;
+        openGame();
+      }
+    },
+      h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, picked.icon || '🎮'),
+      h('div', { class: 'cp-info' },
+        h('div', { class: 'cp-kicker' }, t('crosspromo.title')),
+        h('div', { class: 'cp-name' }, picked.name),
+        picked.desc ? h('div', { class: 'cp-desc' }, picked.desc) : null),
+      seeBtn,
+      closeBtn);
+    return tile;
+  }
+
+  function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings, showShop: hasShop = true, playLabel, subline, crossPromo: homePromo } = {}) {
     const primaryLabel = playLabel ?? `▶ ${hasSaved ? t('home.continue') : t('home.play')}`;
     const subEl = subline !== undefined
       ? (subline != null && subline !== false && subline !== '' ? h('div', { class: 'home-best' }, subline) : null)
       : (best != null ? h('div', { class: 'home-best' }, h('span', { class: 'crown' }, '♛'), ` ${t('home.best')}: ${fmt(best)}`) : null);
+    const promo = homePromo === false ? null : (homePromo !== undefined ? resolveCrossPromo(homePromo) : defaultCrossPromo);
     const close = overlay([
       logo(title, colors),
       h('p', { class: 'tagline' }, t('app.tagline')),
@@ -342,7 +407,8 @@ export function createUI({
       hasSaved ? h('button', { class: 'btn ghost', onclick: () => { close(); onPlay(); } }, t('home.newGame')) : null,
       h('div', { class: 'row' },
         hasShop ? h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`) : null,
-        h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`))
+        h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`)),
+      buildCrossPromoTile(promo)
     ], { cls: 'home' });
     scheduleAutoCheck();
     return close;
@@ -507,30 +573,20 @@ export function createUI({
     else if (globalThis.location) globalThis.location.href = url;
   }
 
-  /** Opens the game's Play Store page: market:// first, https://play.google.com fallback. */
-  async function openStorePage(appId = game?.appId) {
-    const urls = buildStoreUrls(appId);
-    if (!urls) return false;
-    if (openUrl) { openUrl(urls.market); return true; }
-    const opener = globalThis.Capacitor?.Plugins?.AppLauncher?.openUrl
-      || globalThis.Capacitor?.Plugins?.App?.openUrl;
-    if (opener) {
-      for (const url of [urls.market, urls.web]) {
-        try {
-          const res = await opener({ url });
-          if (res?.completed !== false) return true;
-        } catch { /* try next url */ }
-      }
-    }
-    const native = globalThis.Capacitor?.isNativePlatform?.() === true;
-    const url = native ? urls.market : urls.web;
-    try {
-      if (!native && typeof globalThis.window?.open === 'function') {
-        globalThis.window.open(url, '_blank', 'noopener');
-      } else if (globalThis.window?.location) globalThis.window.location.href = url;
-      else if (globalThis.location) globalThis.location.href = url;
-    } catch { return false; }
-    return true;
+  /**
+   * Opens the game's Play Store page via crosspromo's openStoreUrl (Android: market:// first,
+   * https://play.google.com fallback). createUI's openUrl is fire-and-forget, so here only an
+   * explicit false / { completed: false } counts as failure.
+   */
+  function openStorePage(appId = game?.appId) {
+    if (!buildStoreUrls(appId)) return Promise.resolve(false);
+    const opener = openUrl
+      ? (url) => {
+          const res = openUrl(url);
+          return res === undefined ? true : res;
+        }
+      : undefined;
+    return openStoreUrl(appId, { openUrl: opener });
   }
 
   /** Bug report dialog that opens a pre-filled mailto: draft in the user's email client. */
@@ -566,7 +622,44 @@ export function createUI({
     return close;
   }
 
-  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, rate: showRate = rate } = {}) {
+  function showGames({ crossPromo: gamesPromo, onClose } = {}) {
+    const promo = gamesPromo !== undefined ? resolveCrossPromo(gamesPromo) : defaultCrossPromo;
+    const items = promo ? promo.list() : [];
+    const list = items.length
+      ? h('div', { class: 'games-list' }, items.map((g) => {
+          const openGame = () => promo.open?.(g);
+          const seeBtn = h('button', {
+            type: 'button',
+            class: 'btn mini cp-cta',
+            'aria-label': `${t('crosspromo.see')}: ${g.name}`,
+            onclick: (e) => {
+              e?.stopPropagation?.();
+              openGame();
+            }
+          }, t('crosspromo.see'));
+          return h('div', {
+            class: 'game-row',
+            style: `--cp:${g.accent || '#ffd23f'}`,
+            onclick: openGame
+          },
+            h('div', { class: 'cp-icon', 'aria-hidden': 'true' }, g.icon || '🎮'),
+            h('div', { class: 'cp-info' },
+              h('div', { class: 'cp-name' }, g.name),
+              g.desc ? h('div', { class: 'cp-desc' }, g.desc) : null),
+            seeBtn);
+        }))
+      : h('p', { class: 'note' }, t('crosspromo.empty'));
+    const close = overlay([
+      h('h2', {}, t('crosspromo.listTitle')),
+      list,
+      h('button', { type: 'button', class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
+    ], { cls: 'games', dismiss: () => onClose?.() });
+    return close;
+  }
+
+  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, ourGames, rate: showRate = rate } = {}) {
+    const promo = ourGames === false ? null : (ourGames ? resolveCrossPromo(ourGames) : defaultCrossPromo);
+    const gamesList = promo ? promo.list() : [];
     const row = (label, key) => {
       const btn = h('button', { class: `switch ${d().settings[key] ? 'on' : ''}`, 'aria-label': label }, h('i'));
       btn.onclick = () => {
@@ -586,9 +679,16 @@ export function createUI({
       row(t('settings.haptics'), 'haptics'),
       h('div', { class: 'set-row' }, h('span', {}, t('settings.lang')), lang),
       ...extraRows,
+      promo && gamesList.length
+        ? h('button', {
+            type: 'button',
+            class: 'set-row set-link',
+            onclick: () => showGames({ crossPromo: promo })
+          }, h('span', {}, t('settings.ourGames')), h('span', { class: 'set-arrow', 'aria-hidden': 'true' }, '›'))
+        : null,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
       showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
-      showRate && game?.appId ? h('button', { class: 'btn soft', 'aria-label': t('review.rate'), onclick: () => openStorePage() }, t('settings.rate')) : null,
+      showRate && buildStoreUrls(game?.appId) ? h('button', { class: 'btn soft', 'aria-label': t('review.rate'), onclick: () => openStorePage() }, t('settings.rate')) : null,
       ads && !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
       h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
     ], { cls: 'settings', dismiss: () => onClose?.() });
@@ -596,7 +696,7 @@ export function createUI({
   }
 
   const api = {
-    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, shop,
+    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, showGames, shop,
     openStorePage,
     createCoachMark(opts = {}) {
       const normalized = opts?.nodeType ? { root: opts } : (opts || {});

@@ -41,12 +41,23 @@ const theme = () => THEMES.find((x) => x.id === save.data.theme) || THEMES[0];
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES,
   game: { name: 'Demo', version: '1.1.0', appId: 'pl.cuprumlabs.demo', context: () => `score=${score}` },
+  crossPromo: true, // kafelek „Inne gry Cuprum Labs” na ekranie startowym + „Nasze gry” w Ustawieniach
   renderThemePreview: (th) => h('div', { class: 'theme-prev', style: `background:${th.bg}` }, h('div', { style: `width:40px;height:40px;border-radius:10px;background:${th.color}` }))
 });
 ui.initLayer(document.getElementById('layer'));
 const updater = createUpdater({ ui, i18n, save });
-const review = createReview({ save, ui }); // web: no-op
-const hud = ui.createHud(document.getElementById('ui'), { onPause: () => {}, onCoins: () => ui.showShop({ onClose: () => {}, refresh: () => hud.refresh() }) });
+let playing = false;
+// Review: never ask mid-round; isPlaying + ui.isBusy() guard it. On web it is a no-op.
+const review = createReview({ save, ui, isPlaying: () => playing });
+// End of round (pause button here) = positive moment if it is a new best.
+function endRound() {
+  playing = false;
+  if (score > save.data.best) {
+    save.data.best = score; save.persist(true);
+    review.maybeAsk({ reason: 'new_best' });
+  }
+}
+const hud = ui.createHud(document.getElementById('ui'), { onPause: endRound, onCoins: () => ui.showShop({ onClose: () => {}, refresh: () => hud.refresh() }) });
 
 // --- tiny game
 const cv = document.getElementById('game');
@@ -58,7 +69,7 @@ addEventListener('resize', resize); resize();
 const move = () => { x = 20 + Math.random() * (innerWidth - size - 40); y = 160 + Math.random() * (innerHeight - size - 260); };
 cv.addEventListener('pointerdown', (e) => {
   if (e.clientX > x && e.clientX < x + size && e.clientY > y && e.clientY < y + size) {
-    score += 10; hud.setScore(score); if (score % 100 === 0) review.maybeAsk({ reason: 'score_100' }); sound.clear(1, 1); haptic('medium');
+    score += 10; playing = true; hud.setScore(score); sound.clear(1, 1); haptic('medium');
     fx.burst(x + size / 2, y + size / 2, theme().color, size); fx.text('+10', x + size / 2, y, 'score', theme().color); move();
   }
 });

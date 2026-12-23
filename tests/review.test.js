@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createSave } from '../src/save.js';
 import { createI18n } from '../src/i18n.js';
 import { KIT_STRINGS } from '../src/strings.js';
-import { createUI, buildStoreUrls } from '../src/ui.js';
+import { createUI } from '../src/ui.js';
+import { buildStoreUrls } from '../src/crosspromo.js';
 import { createReview, REVIEW_DEFAULTS, DAY_MS, localDay } from '../src/review.js';
 import * as kit from '../src/index.js';
 
@@ -320,7 +321,8 @@ function makeUI(opts = {}) {
 
 test('settings show "Oceń grę" only with game.appId and open market:// URL', () => withDom(async ({ layer, findAll }) => {
   const opened = [];
-  const { ui } = makeUI({ game: { appId: 'pl.cuprumlabs.demo' }, openUrl: (u) => opened.push(u) });
+  globalThis.Capacitor = { getPlatform: () => 'android' };
+  const { ui } = makeUI({ game: { appId: 'pl.cuprumlabs.demo' }, openUrl: (u) => { opened.push(u); } });
   ui.initLayer(layer);
   ui.showSettings();
   const btn = findAll(layer, (el) => el.tagName === 'BUTTON' && el.textContent === 'Oceń grę')[0];
@@ -340,6 +342,15 @@ test('settings show "Oceń grę" only with game.appId and open market:// URL', (
   hidden.initLayer(layer3);
   hidden.showSettings();
   assert.equal(findAll(layer3, (el) => el.tagName === 'BUTTON' && el.textContent === 'Oceń grę').length, 0);
+
+  // Invalid appId (no dot / dash) → buildStoreUrls() is null → no dead button
+  for (const appId of ['nodots', 'pl.cuprum-labs.demo']) {
+    const layer4 = new layer.constructor('div');
+    const { ui: bad } = makeUI({ game: { appId } });
+    bad.initLayer(layer4);
+    bad.showSettings();
+    assert.equal(findAll(layer4, (el) => el.tagName === 'BUTTON' && el.textContent === 'Oceń grę').length, 0, appId);
+  }
 }));
 
 function realTick(cb) { Promise.resolve().then(() => Promise.resolve()).then(cb); }
@@ -358,6 +369,26 @@ test('openStorePage falls back to https when market:// cannot be opened', () => 
     'https://play.google.com/store/apps/details?id=pl.cuprumlabs.demo'
   ]);
   assert.equal(await ui.openStorePage(''), false);
+}));
+
+test('openStorePage: native opener fails for both URLs → false, no location.href = market://', () => withDom(async () => {
+  const tried = [];
+  const assigned = [];
+  const prevWin = globalThis.window;
+  globalThis.window = { location: { set href(v) { assigned.push(v); } }, open: (u) => { assigned.push(u); return {}; } };
+  globalThis.Capacitor = {
+    getPlatform: () => 'android',
+    isNativePlatform: () => true,
+    Plugins: { AppLauncher: { openUrl: async ({ url }) => { tried.push(url); return { completed: false }; } } }
+  };
+  try {
+    const { ui } = makeUI({ game: { appId: 'pl.cuprumlabs.demo' } });
+    assert.equal(await ui.openStorePage(), false);
+    assert.equal(tried.length, 2);
+    assert.deepEqual(assigned, [], 'no WebView navigation after native opener failure');
+  } finally {
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+  }
 }));
 
 test('ui.isBusy() tracks open overlays and blocks review.maybeAsk', () => withDom(async ({ layer }) => {
