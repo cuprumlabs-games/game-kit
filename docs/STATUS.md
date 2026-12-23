@@ -23,6 +23,18 @@ Zostało:
 - Na serwerze: uruchomić ponownie `tools/telemetry.sql`, zaimportować workflow, **aktywować** go (bez tego harmonogram nie działa) i sprawdzić pierwsze wykonanie retencji. Workflow nie zaimportowano do prawdziwego n8n (brak instancji w tym środowisku).
 - Po ok. 90 dniach od wydania gier z 1.9.2: usunąć akceptację `install` z webhooka i kolumnę `install`.
 - Uzupełnić politykę prywatności i formularz „Bezpieczeństwo danych” w grach przy włączaniu telemetrii.
+- [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
+
+## #23 Języki DE, ES, PT-BR — [x] zrobione (1.9.0, 2026-12-23)
+Zrobione:
+- `KIT_STRINGS` dla `de`, `es`, `pt` (wszystkie klucze z `en`, forma du / tú / você), dopisane brakujące `bug.mailAds` w PL/EN. Etykiety skrócone na wąskich przyciskach („Optionen”, „Ajustes”, „Repetir”, „Gesperrt”/„Bloqueado”, „Neustart”).
+- `LANG_LABELS.pt` = „Português (Brasil)”. `detect()` przez nowe `matchLang()` (główny podtag, całe `navigator.languages`): `pt-PT` → `pt`, `es-*` → `es`. Ten sam mechanizm w etykietach maila, crosspromo i domyślnym „Pomiń” samouczka.
+- `src/games.json`: opisy w DE/ES/PT (≤ 40 znaków), nazwy Pasjansa.
+- `tests/i18n.test.js`: komplet kluczy i `{zmiennych}`, długość etykiet przycisków (≤ 130% `en`), `detect()`, mail, crosspromo. `npm test`: 138 ok, 1 pominięty (kompilacja Javy bez JDK).
+
+Zostało (poza tym zadaniem):
+- Słowniki `de`, `es`, `pt` w każdej grze i podbicie game-kit do commita z 1.9.0.
+- Przejrzenie tłumaczeń przez osobę z natywnym językiem i sprawdzenie na telefonie, czy nic się nie zawija (szczególnie DE w sklepie: „Käufe wiederherstellen”).
 
 ## #18 Play Age Signals (Brazylia, ECA Digital): moduł wieku i blokada zakupów dla nieletnich — [x] zrobione (1.8.0, 2026-12-23)
 

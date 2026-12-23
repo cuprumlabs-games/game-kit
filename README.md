@@ -5,7 +5,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | Moduł | Import | Co daje |
 |---|---|---|
 | save | `game-kit/save` | `createSave({ key, defaults })`: profil w localStorage, monety, dzienny prezent |
-| i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
+| i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN/DE/ES/PT-BR + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
 | ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
@@ -59,6 +59,21 @@ const updater = createUpdater({ ui, i18n, save });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
+
+## Języki (`game-kit/i18n`, od 1.9.0)
+
+Teksty game-kit (`KIT_STRINGS` w `src/strings.js`: sklep, ustawienia, zgłoszenie błędu, ocena, „Inne gry”, blokada zakupów, aktualizacja, prywatność) są w językach `pl`, `en`, `de`, `es` i `pt` (portugalski w wersji brazylijskiej, forma „você”; niemiecki i hiszpański na „du” / „tú”). Gra włącza język, podając własny słownik, nawet pusty:
+
+```js
+const i18n = createI18n({ dicts: { pl, en, de, es, pt }, fallback: 'en' });
+i18n.setLang(save.data.settings.lang || i18n.detect());
+```
+
+- Przełącznik w Ustawieniach pokazuje tylko języki ze słownikiem gry: „Polski”, „English”, „Deutsch”, „Español”, „Português (Brasil)”.
+- `detect()` sprawdza `navigator.languages` (albo `navigator.language`) po głównym podtagu: `pt-BR` i `pt-PT` → `pt`, `es-ES`, `es-MX`, `es-419` → `es`, `de-AT` → `de`. Pierwszy pasujący język wygrywa, inaczej `fallback`. To samo dopasowanie jest w `matchLang(tags, codes, fallback)` (eksport z `game-kit/i18n`).
+- Klucze gry nadpisują klucze game-kit. Brakujący klucz gry bierze się z `fallback`.
+- `src/games.json` ma opisy gier w `de`, `es`, `pt`. Nazwy gier zostają angielskie (Słowiak to poza polskim „Wordrift”), a Pasjans ma „Solitär” / „Solitario” / „Paciência”.
+- Test `tests/i18n.test.js` pilnuje, że każdy klucz z `en` ma niepusty odpowiednik z tymi samymi `{zmiennymi}` w `pl`, `de`, `es` i `pt`, oraz długości etykiet na wąskich przyciskach. Nowy klucz w `strings.js` trzeba więc dopisać we wszystkich pięciu językach.
 
 ## Wiek gracza: Play Age Signals (`game-kit/age`, od 1.8.0)
 
@@ -374,6 +389,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.8.2`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.2`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.
