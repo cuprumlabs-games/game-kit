@@ -18,6 +18,7 @@ const KIT_DEFAULTS = () => ({
   lastDaily: '',
   lastInterstitial: 0,
   updateDismissed: null,
+  crossPromo: { lastId: null, dismissedAt: 0 },
   tutorialDone: false,
   settings: { sound: true, haptics: true, lang: null }
 });
@@ -31,7 +32,12 @@ export function createSave({ key, defaults = {}, storage = globalThis.localStora
       const raw = JSON.parse(storage?.getItem(key));
       if (!raw) return base();
       const d = base();
-      return { ...d, ...raw, settings: { ...d.settings, ...raw.settings } };
+      return {
+        ...d,
+        ...raw,
+        crossPromo: { ...d.crossPromo, ...raw.crossPromo },
+        settings: { ...d.settings, ...raw.settings }
+      };
     } catch { return base(); }
   }
 

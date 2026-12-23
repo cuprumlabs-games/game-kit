@@ -1,12 +1,17 @@
 # Changelog
 
-## 1.6.0 (2026-12-22)
+## 1.8.0 (2026-12-23)
 - **`game-kit/age` (nowy, `src/age.js`)**: Play Age Signals (Brazylia/ECA Digital, ustawa 15.211/2025, i każdy inny kraj z sygnałem). `getAgeSignal()` → `{ status, range: '0-12'|'13-15'|'16-17'|'18+'|null, supervised }`. Nigdy nie rzuca, a w przeglądarce, na iOS, przy błędzie API i po timeoucie zwraca `range: null`. Czysta logika bez DOM: `normalizeAgeSignal`, `rangeFromBounds`, `agePolicy`, `toAgePolicy`, stałe `AGE_STATUS`, `AGE_ERROR_CODE`, `AGE_RANGE_SOURCE`. Eksport też z `game-kit`.
 - **Natywny most Android**: `native/android/AgeSignalsPlugin.java` (plugin Capacitor `AgeSignals`, `requestAgeSignalsAccess` + `checkAgeSignals`, biblioteka `com.google.android.play:age-signals:0.0.6`). Instalator `tools/install-age-signals.mjs` kopiuje plugin, dopisuje zależność, podnosi `minSdkVersion` do 24 i rejestruje plugin w `MainActivity`.
 - **`createStore({ age })`**: dla nieletnich i kont nadzorowanych `buy()` zwraca `{ ok: false, blocked: true }`, a `store.purchasesBlocked` jest `true`. Przywracanie zakupów działa.
 - **`createAds({ age })`**: dla nieletnich `npa: true` w żądaniach reklam oraz `tagForChildDirectedTreatment` (0–12) albo `tagForUnderAgeOfConsent` (13–17), `maxAdContentRating` i UMP `tagForUnderAgeOfConsent`. Reklamy z nagrodą zostają. Dodano `ads.agePolicy`.
 - **`ui.showShop`**: przy `store.purchasesBlocked` produkty mają wyłączony przycisk „Niedostępne” i notkę `shop.purchasesUnavailable`. Nowe teksty `shop.unavailable` i `shop.purchasesUnavailable` (PL/EN).
 - Bez `age` wszystko działa jak w 1.5.0 (wstecznie zgodne). Instrukcja: `docs/AGE-SIGNALS.md`.
+
+## 1.6.0 (2026-12-22)
+- `game-kit/crosspromo` + `game-kit/games.json`: „Inne gry Cuprum Labs”, czyli promocja gier studia offline. `createCrossPromo({ save, i18n, currentAppId })` z `pick()` (losowa inna gra, bez powtórzeń z rzędu, pomija `enabled: false`), `list()`, `dismiss()` (ukrycie na 7 dni), `open()` (`market://` tylko na Androidzie, fallback na `https://play.google.com/...`; za sukces uznawane wyłącznie `true` / `{ completed: true }`).
+- `createUI({ crossPromo })`: kafelek pod przyciskami `showHome` (nazwa, opis, „Zobacz”, „×”), wiersz „Nasze gry” w `showSettings` i okno `ui.showGames()`. Wymaga `game.appId` lub `crossPromo.currentAppId`; bez niego nic nie pokazuje.
+- Lista: Snapblok, Hexpile, Pourly, Tilelink, Arrowway, Plopfall, Słowiak (`pl.cuprumlabs.wordrift`), Pixgrid, Miedziak, Screwtopia; Pasjans z `enabled: false`.
 
 ## 1.5.0 (2026-12-19)
 - `game-kit/ui`: wspólny samouczek z podświetleniem: `createCoachMark()` i `showTutorial(steps)` (wycięcie z `updateRect`, blokada dotyku poza celem, dłoń SVG, dymek omijający `avoidRects`, „Pomiń” zawsze zamyka), `ui.createCoachMark` / `ui.showTutorial`, flaga `tutorialDone` w `KIT_DEFAULTS`.

@@ -2,7 +2,7 @@
 /**
  * Installs the Play Age Signals bridge (native/android/AgeSignalsPlugin.java) into a
  * game's Capacitor Android project. Idempotent: running it again only refreshes the
- * plugin file.
+ * plugin file and the age-signals version.
  *
  *   node node_modules/game-kit/tools/install-age-signals.mjs [androidDir=android]
  *
@@ -24,9 +24,17 @@ const PLUGIN_REL = join('app', 'src', 'main', 'java', 'com', 'cuprumlabs', 'ages
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_SRC = join(HERE, '..', 'native', 'android', 'AgeSignalsPlugin.java');
 
-/** Adds the age-signals dependency to the `dependencies { }` block of app/build.gradle. */
+/**
+ * Adds the age-signals dependency to the `dependencies { }` block of app/build.gradle,
+ * or updates an existing entry to AGE_SIGNALS_VERSION (after a game-kit upgrade).
+ */
 export function patchAppGradle(text) {
-  if (/com\.google\.android\.play:age-signals:/.test(text)) return { text, changed: false };
+  const existing = /(com\.google\.android\.play:age-signals:)([^'"\s]+)/;
+  const found = existing.exec(text);
+  if (found) {
+    if (found[2] === AGE_SIGNALS_VERSION) return { text, changed: false };
+    return { text: text.replace(existing, `$1${AGE_SIGNALS_VERSION}`), changed: true };
+  }
   const m = /^dependencies\s*\{[^\n]*\n/m.exec(text);
   if (!m) throw new Error('app/build.gradle: no top-level "dependencies {" block found');
   const at = m.index + m[0].length;

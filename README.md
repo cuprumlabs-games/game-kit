@@ -10,6 +10,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
 | age | `game-kit/age` | `getAgeSignal()`: Play Age Signals (Brazylia/ECA Digital i inne kraje): przedział wieku z Google Play, blokada zakupów i reklamy niespersonalizowane dla nieletnich ([docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md)) |
+| crosspromo | `game-kit/crosspromo` | `createCrossPromo({ save, i18n, currentAppId })`: kafelek „Inne gry Cuprum Labs” i lista „Nasze gry” (offline, lista w `game-kit/games.json`) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
@@ -58,7 +59,7 @@ const updater = createUpdater({ ui, i18n, save });
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
 
-## Wiek gracza: Play Age Signals (`game-kit/age`, od 1.6.0)
+## Wiek gracza: Play Age Signals (`game-kit/age`, od 1.8.0)
 
 Od stycznia 2027 Google Play zwraca przedział wieku graczy z Brazylii (ECA Digital), a z czasem może też w innych krajach. game-kit reaguje na sygnał z dowolnego kraju:
 
@@ -72,7 +73,9 @@ const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save, age
 - **Poniżej 18 lat albo konto nadzorowane przez rodzica**: zakupy zablokowane (w sklepie przycisk „Niedostępne”, `store.buy()` → `{ ok: false, blocked: true }`, `store.purchasesBlocked`), reklamy z nagrodą zostają, reklamy spersonalizowane wyłączone (`npa: true`, AdMob `tagForChildDirectedTreatment` dla 0–12 albo `tagForUnderAgeOfConsent` dla 13–17, `maxAdContentRating`).
 - **Brak sygnału** (przeglądarka, iOS, brak pluginu, błąd API, timeout) **albo 18+**: wszystko jak dotąd.
 - **Android**: natywny plugin [`native/android/AgeSignalsPlugin.java`](native/android/AgeSignalsPlugin.java) (biblioteka `com.google.android.play:age-signals:0.0.6`, minSdk 24) instaluje w grze `node node_modules/game-kit/tools/install-age-signals.mjs`.
+- Gotowy sygnał działa od razu, obietnica zaraz po rozwiązaniu, bez czekania na `init()` (`store.ageReady` / `ads.ageReady` dają końcową politykę).
 - Wiek nie opuszcza urządzenia: nie jest zapisywany, logowany ani wysyłany. Nie zbieramy daty urodzenia.
+- **Kompilacja Javy**: `npm test` kompiluje plugin z atrapami API, gdy jest `javac` (`tests/nativeJava.test.js`). Pełny build robi CI gry (`./gradlew assembleDebug`). Przy wdrożeniu do pierwszej gry trzeba sprawdzić, że ten build przechodzi.
 
 Pełna instrukcja: [docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md).
 
@@ -206,6 +209,30 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
 
+## „Inne gry Cuprum Labs” (`game-kit/crosspromo`)
+
+Od wersji `1.6.0`. Darmowa promocja między grami studia, w całości offline: lista gier leży w paczce (`src/games.json`, import `game-kit/games.json`), ikony to emoji, żadnych obrazków ani zapytań do sieci.
+
+```js
+const ui = createUI({
+  save, i18n, ads, store,
+  game: { name: 'Hexpile', version: '1.2.0', appId: 'pl.cuprumlabs.hexpile' }, // appId WYMAGANY
+  crossPromo: true            // albo obiekt opcji, patrz niżej
+});
+ui.showHome({ ... });         // pod przyciskami mały kafelek: ikona, nazwa, opis, „Zobacz”, „×”
+ui.showSettings({ ... });     // wiersz „Nasze gry” → okno z pełną listą (bez bieżącej gry)
+```
+
+- **`currentAppId` jest wymagany.** `createUI` bierze go z `crossPromo.currentAppId` albo z `game.appId`. Bez niego moduł nie pokazuje nic (pusty kafelek i brak wiersza „Nasze gry”), żeby gra nigdy nie reklamowała samej siebie.
+- **Losowanie**: `pick()` zwraca losową **inną** włączoną grę, nigdy tę samą dwa razy z rzędu (`save.data.crossPromo.lastId`). Gry z `enabled: false` (np. Pasjans przed publikacją) są pomijane. Na ekranie startowym gra jest losowana raz na sesję; powrót do menu pokazuje ten sam kafelek.
+- **„×”** ukrywa kafelek na 7 dni (`save.data.crossPromo.dismissedAt`, `CROSS_PROMO_DISMISS_MS`). Lista w Ustawieniach zostaje dostępna.
+- **Otwieranie sklepu**: na Androidzie najpierw `market://details?id=<appId>`, potem `https://play.google.com/store/apps/details?id=<appId>`. Poza Androidem od razu adres https. Kolejność openerów: `crossPromo.openUrl` (jeśli podany), potem `Capacitor.Plugins.AppLauncher.openUrl`, na końcu `location.href`. Za sukces uznajemy tylko `true` albo `{ completed: true }`; `undefined`, `null` i `{ completed: false }` uruchamiają fallback na https. Przy `location.href` sprawdzamy po 1,5 s (`fallbackMs`), czy strona nadal jest widoczna; jeśli tak, otwieramy adres https.
+- `openUrl` z `createUI` (używany do `mailto:`) **nie** jest przekazywany do crosspromo, bo nie zwraca wyniku. Własny opener podaj w `crossPromo: { openUrl }`.
+
+Opcje `crossPromo` (obiekt): `currentAppId`, `games` (własna lista), `openUrl(url, urls)`, `android` (wymuszenie platformy), `fallbackMs`, `rng`, `now`. Można też podać gotowy obiekt z `createCrossPromo(...)`. Pojedynczy ekran wyłączysz przez `showHome({ crossPromo: false })` lub `showSettings({ ourGames: false })`.
+
+Nowa gra w sklepie: dopisz wpis do `src/games.json` (`id`, `appId`, `name.pl/en`, `desc.pl/en` do 40 znaków, `accent`, `icon`, `enabled`) i wydaj nową wersję game-kit. Grę przed publikacją oznacz `enabled: false`.
+
 ## Samouczek z podświetleniem (`createCoachMark`, `showTutorial`)
 
 Od wersji `1.5.0` moduł `game-kit/ui` udostępnia wspólny samouczek z podświetleniem (coach mark) i przyciemnieniem z zaokrąglonym wycięciem:
@@ -274,6 +301,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.6.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.8.0`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

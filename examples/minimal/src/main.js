@@ -41,7 +41,8 @@ const store = createStore({ products: PRODUCTS, save, age });
 const theme = () => THEMES.find((x) => x.id === save.data.theme) || THEMES[0];
 const ui = createUI({
   save, i18n, ads, store, sound, themes: THEMES,
-  game: { name: 'Demo', version: '1.1.0', context: () => `score=${score}` },
+  game: { name: 'Demo', version: '1.1.0', appId: 'pl.cuprumlabs.demo', context: () => `score=${score}` },
+  crossPromo: true, // kafelek „Inne gry Cuprum Labs” na ekranie startowym + „Nasze gry” w Ustawieniach
   renderThemePreview: (th) => h('div', { class: 'theme-prev', style: `background:${th.bg}` }, h('div', { style: `width:40px;height:40px;border-radius:10px;background:${th.color}` }))
 });
 ui.initLayer(document.getElementById('layer'));
@@ -72,5 +73,7 @@ document.getElementById('splash')?.remove();
 ui.showHome({ title: 'demo', colors: ['#ff4f6d', '#ffd23f', '#22c7ee', '#3ddc84'], best: save.data.best, hasSaved: false,
   onPlay: () => {}, onContinue: () => {}, onShop: () => ui.showShop({ onClose: () => {}, onTheme: () => resize(), refresh: () => hud.refresh() }),
   onSettings: () => ui.showSettings({ onClose: () => {} }) });
+ads.init();   // AdMob + age flags (waits for the age signal)
+store.init(); // RevenueCat on device, mock in the browser
 updater.check();
 if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater };

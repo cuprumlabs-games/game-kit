@@ -1,6 +1,6 @@
 # Play Age Signals: wiek gracza i blokada zakupów dla nieletnich
 
-Od stycznia 2027 Google Play zwraca przedział wieku użytkowników z Brazylii (ECA Digital, ustawa 15.211/2025) przez **Play Age Signals API**. Inne kraje mogą dołączyć. game-kit (od 1.6.0) odbiera ten sygnał i dopasowuje grę **w każdym kraju, w którym sygnał przyjdzie**.
+Od stycznia 2027 Google Play zwraca przedział wieku użytkowników z Brazylii (ECA Digital, ustawa 15.211/2025) przez **Play Age Signals API**. Inne kraje mogą dołączyć. game-kit (od 1.8.0) odbiera ten sygnał i dopasowuje grę **w każdym kraju, w którym sygnał przyjdzie**.
 
 Nie weryfikujemy wieku sami, nie pytamy o datę urodzenia i nie wysyłamy wieku poza urządzenie (nie zapisujemy go w `save`, nie trafia do telemetrii ani logów).
 
@@ -28,12 +28,17 @@ Flag `tagForChildDirectedTreatment` i `tagForUnderAgeOfConsent` nie ustawiamy na
 import { getAgeSignal } from 'game-kit/age';
 
 const age = getAgeSignal();                                   // Promise, raz przy starcie, nigdy nie rzuca
-const ads = createAds({ config: ADS, save, t: i18n.t, age });  // czeka na sygnał w ads.init()
-const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save, age }); // czeka w store.init() i store.buy()
+const ads = createAds({ config: ADS, save, t: i18n.t, age });  // flagi AdMob: ads.init() czeka na sygnał
+const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save, age }); // store.buy() też czeka
 const ui = createUI({ save, i18n, ads, store, /* ... */ });    // sklep sam czyta store.purchasesBlocked
 ```
 
-`age` może być obietnicą, gotowym sygnałem albo polityką z `agePolicy()`. Wywołuj `ads.init()` i `store.init()` jak dotąd, ale **przed** pierwszym pokazaniem sklepu i reklamy, bo flagi AdMob ustawia się w `initialize()`.
+`age` może być obietnicą, gotowym sygnałem albo polityką z `agePolicy()`:
+
+- **gotowy sygnał lub polityka** działa od razu, w chwili `createStore`/`createAds` (`store.purchasesBlocked`, `ads.agePolicy`), bez `init()`;
+- **obietnica** (np. `getAgeSignal()`): do czasu odpowiedzi polityka jest neutralna, a zaraz po rozwiązaniu `store.purchasesBlocked` i `ads.agePolicy` same się aktualizują, też bez `init()`. Odrzucona obietnica = brak sygnału. `store.ageReady` / `ads.ageReady` zwracają końcową politykę (np. żeby odświeżyć otwarty sklep).
+
+`store.buy()` zawsze czeka na sygnał, więc nieletni nie kupi nic nawet przed odpowiedzią Play. Wywołuj `ads.init()` jak dotąd **przed** pierwszą reklamą: flagi AdMob (`tagForChildDirectedTreatment` itd.) ustawia się raz w `initialize()`, dlatego `ads.init()` czeka na sygnał (najdłużej 8 s timeoutu).
 
 Wynik `await getAgeSignal()`:
 
@@ -83,6 +88,7 @@ Aby Play nie zadawał pytania o wiek, wywołaj `getAgeSignal({ prompt: false })`
 ### 3. Play Console i test
 
 - **Formularz Data safety**: biblioteka Google nie zbiera danych, a my nie wysyłamy wieku, więc nic nie dochodzi.
+- **Kompilacja pluginu Java**: game-kit nie ma własnego buildu Androida. `npm test` kompiluje `AgeSignalsPlugin.java` z atrapami API (`tests/nativeJava.test.js`, gdy jest `javac` albo `$JAVAC`; bez JDK test jest pominięty). Z prawdziwymi klasami: `AGE_SIGNALS_CLASSPATH=age-signals-0.0.6.jar:play-services-tasks-18.2.0.jar:play-services-basement-18.9.0.jar JAVAC=… npm test` (`classes.jar` z plików AAR z `dl.google.com/dl/android/maven2`). Sprawdzone tak 23.12.2026 z JDK 21. Pełny build z Capacitorem robi CI gry (`./gradlew assembleDebug` w `templates/android.yml`). **Przy wdrożeniu do pierwszej gry** trzeba sprawdzić, że ten krok przechodzi po `install-age-signals.mjs`.
 - **Test na urządzeniu**: konto testera licencji w Play Console, aplikacja zainstalowana z Play (wewnętrzne testy). Inaczej API zwraca `APP_NOT_OWNED` (-9), czyli brak sygnału.
 - **Test w przeglądarce**: brak sygnału. Aby zobaczyć blokadę, przekaż politykę ręcznie, np. `createStore({ ..., age: { range: '13-15' } })` (tylko lokalnie, nie commitować).
 

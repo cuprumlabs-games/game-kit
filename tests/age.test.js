@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AGE_STATUS, AGE_ERROR_CODE, rangeFromBounds, normalizeAgeSignal, agePolicy, toAgePolicy,
-  shouldQueryAgeSignals, getAgeSignal
+  shouldQueryAgeSignals, getAgeSignal, trackAgePolicy
 } from '../src/age.js';
 import { createSave } from '../src/save.js';
 import { createStore } from '../src/iap.js';
@@ -31,6 +31,34 @@ test('rangeFromBounds maps Play bounds to the default ranges (by lower bound)', 
   assert.equal(rangeFromBounds(15, 12), null);
   assert.equal(rangeFromBounds(-1, 5), null);
   assert.equal(rangeFromBounds('13', '15'), '13-15');
+  // booleans, blanks and objects are "no value", never age 0 → '0-12'
+  for (const bad of [false, true, ' ', '', '  \t', [], {}, NaN, 12.5]) assert.equal(rangeFromBounds(bad), null, String(bad));
+  assert.equal(rangeFromBounds(18, ' '), '18+');
+  assert.equal(rangeFromBounds(18, false), '18+');
+});
+
+test('normalizeAgeSignal: boolean / blank bounds are no signal, not 0-12', () => {
+  assert.equal(normalizeAgeSignal({ status: 'SHARED', ageLower: false }).range, null);
+  assert.equal(normalizeAgeSignal({ status: 'SHARED', ageLower: ' ' }).range, null);
+  assert.equal(normalizeAgeSignal({ status: 'SHARED', ageLower: false, ageRangeSource: true }).supervised, false);
+});
+
+test('trackAgePolicy: plain values at once, Promises as soon as they settle', async () => {
+  const sync = trackAgePolicy({ range: '13-15' });
+  assert.equal(sync.current.purchases, false);
+  assert.equal((await sync.ready).purchases, false);
+  assert.equal(trackAgePolicy(null).current.purchases, true);
+  assert.equal(trackAgePolicy(agePolicy({ range: '0-12' })).current.admob.tagForChildDirectedTreatment, true);
+
+  let resolve;
+  const pending = trackAgePolicy(new Promise((r) => { resolve = r; }));
+  assert.equal(pending.current.purchases, true); // neutral until the signal arrives
+  resolve({ range: '16-17' });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(pending.current.purchases, false); // updated without anyone awaiting
+
+  const failed = trackAgePolicy(Promise.reject(new Error('api')));
+  assert.equal((await failed.ready).purchases, true);
 });
 
 test('normalizeAgeSignal: statuses, supervision and bad input', () => {
@@ -166,6 +194,33 @@ test('store: minors cannot buy (blocked), adults and no signal can', async () =>
   }
 });
 
+test('store: plain age value blocks purchases at once, without init()', () => {
+  const s = createSave({ key: 'age-sync', storage: mem() });
+  const store = createStore({ products: PRODUCTS, save: s, age: { range: '13-15' } });
+  assert.equal(store.purchasesBlocked, true);
+  assert.equal(store.agePolicy.restricted, true);
+  const adult = createStore({ products: PRODUCTS, save: s, age: { status: 'shared', range: '18+' } });
+  assert.equal(adult.purchasesBlocked, false);
+});
+
+test('store: resolved age Promise updates purchasesBlocked without init() or buy()', async () => {
+  const s = createSave({ key: 'age-async', storage: mem() });
+  const store = createStore({ products: PRODUCTS, save: s, age: Promise.resolve({ status: 'shared', range: '0-12' }) });
+  assert.equal(store.purchasesBlocked, false); // not known yet
+  assert.equal((await store.ageReady).purchases, false);
+  assert.equal(store.purchasesBlocked, true);
+});
+
+test('ads: age policy without init() (plain value and resolved Promise)', async () => {
+  const save = createSave({ key: 'age-ads-noinit', storage: mem() });
+  const config = { testing: true };
+  assert.equal(createAds({ config, save, age: { range: '13-15' } }).agePolicy.personalizedAds, false);
+  const ads = createAds({ config, save, age: Promise.resolve({ range: '0-12' }) });
+  await ads.ageReady;
+  assert.equal(ads.agePolicy.admob.tagForChildDirectedTreatment, true);
+  assert.equal(createAds({ config, save }).agePolicy.personalizedAds, true);
+});
+
 test('store: buy() waits for a pending age signal even before init()', async () => {
   const s = createSave({ key: 'age-pending', storage: mem() });
   const store = createStore({ products: PRODUCTS, save: s, age: new Promise((r) => setTimeout(() => r({ range: '0-12' }), 5)) });
@@ -258,6 +313,10 @@ test('patchAppGradle / patchMinSdk', () => {
   assert.match(text, /dependencies \{\n    implementation 'com\.google\.android\.play:age-signals:0\.0\.6'\n/);
   assert.equal(patchAppGradle(text).changed, false);
   assert.throws(() => patchAppGradle('android {}\n'), /dependencies/);
+  // an older version from a previous game-kit is bumped, not duplicated
+  const old = patchAppGradle("dependencies {\n    implementation 'com.google.android.play:age-signals:0.0.1-beta01'\n}\n");
+  assert.equal(old.changed, true);
+  assert.equal(old.text, `dependencies {\n    ${AGE_SIGNALS_DEP}\n}\n`);
 
   assert.deepEqual(patchMinSdk('ext {\n    minSdkVersion = 23\n    compileSdkVersion = 35\n}'), { text: 'ext {\n    minSdkVersion = 24\n    compileSdkVersion = 35\n}', changed: true });
   assert.equal(patchMinSdk('minSdkVersion = 26').changed, false);

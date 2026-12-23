@@ -19,16 +19,11 @@
  * }
  */
 
-import { toAgePolicy } from './age.js';
+import { trackAgePolicy } from './age.js';
 
 export function createAds({ config, save, t = (k) => k, age = null }) {
-  let policy = toAgePolicy(null);
-  if (typeof age?.then === 'function') age.then(null, () => {}); // a failed signal means "no signal"
-  const resolvePolicy = async () => {
-    try { policy = toAgePolicy(await age); } catch { policy = toAgePolicy(null); }
-    return policy;
-  };
-  const adOptions = (adId) => ({ adId, isTesting: config.testing, ...(policy.admob?.npa ? { npa: true } : {}) });
+  const ageTrack = trackAgePolicy(age); // applied at once / as soon as the Promise settles, init() not needed
+  const adOptions = (adId) => ({ adId, isTesting: config.testing, ...(ageTrack.current.admob?.npa ? { npa: true } : {}) });
 
   const Mock = {
     interstitial: () => overlay(false),
@@ -61,6 +56,7 @@ export function createAds({ config, save, t = (k) => k, age = null }) {
     async init(plugin, platform) {
       this.plugin = plugin;
       this.ids = config[platform];
+      const policy = ageTrack.current;
       const tags = policy.admob
         ? {
             tagForChildDirectedTreatment: policy.admob.tagForChildDirectedTreatment,
@@ -89,7 +85,7 @@ export function createAds({ config, save, t = (k) => k, age = null }) {
 
   return {
     async init() {
-      await resolvePolicy();
+      await ageTrack.ready; // AdMob tags are set once in initialize(), so wait for the signal here
       const cap = globalThis.Capacitor;
       const plugin = cap?.Plugins?.AdMob;
       const platform = cap?.getPlatform?.();
@@ -113,7 +109,9 @@ export function createAds({ config, save, t = (k) => k, age = null }) {
     async rewarded() { try { return await impl.rewarded(); } catch { return false; } },
     privacy() { return impl.privacy(); },
     get isMock() { return impl === Mock; },
-    /** Current age policy (see game-kit/age); resolved in init(). */
-    get agePolicy() { return policy; }
+    /** Current age policy (see game-kit/age): set at once for a plain value, after the Promise settles otherwise. */
+    get agePolicy() { return ageTrack.current; },
+    /** Resolves with the final age policy. */
+    ageReady: ageTrack.ready
   };
 }

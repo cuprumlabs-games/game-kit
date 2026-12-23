@@ -56,7 +56,13 @@ const NATIVE_STATUS = {
 };
 
 const isAge = (n) => Number.isInteger(n) && n >= 0 && n <= 150;
-const toInt = (v) => (v == null || v === '' ? null : Number(v));
+// Only real numbers and numeric strings count; booleans, blanks and objects are "no value"
+// (Number(false) and Number(' ') would otherwise become age 0 → '0-12').
+const toInt = (v) => {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string' && v.trim() !== '') return Number(v);
+  return null;
+};
 
 /**
  * Maps Play's age bounds to one of AGE_RANGES. Bucketed by the lower bound, so a
@@ -137,6 +143,28 @@ export function agePolicy(signal) {
 export function toAgePolicy(value) {
   if (value && typeof value === 'object' && 'restricted' in value && 'purchases' in value) return value;
   return agePolicy(value);
+}
+
+/**
+ * Tracks the age policy for createAds / createStore, without waiting for init():
+ *   - a signal or policy object → applied at once (synchronously),
+ *   - a Promise → neutral policy until it settles, then updated right away;
+ *     a rejected Promise counts as "no signal".
+ * Returns { get current(), ready: Promise<policy> }.
+ */
+export function trackAgePolicy(age = null) {
+  let policy = toAgePolicy(null);
+  let ready;
+  if (typeof age?.then === 'function') {
+    ready = Promise.resolve(age).then(
+      (value) => (policy = toAgePolicy(value)),
+      () => (policy = toAgePolicy(null))
+    );
+  } else {
+    policy = toAgePolicy(age);
+    ready = Promise.resolve(policy);
+  }
+  return { get current() { return policy; }, ready };
 }
 
 /** Pure: should native code be asked at all? Android + native only. */
