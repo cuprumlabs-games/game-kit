@@ -1,13 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTelemetry } from '../src/telemetry.js';
+import { createTelemetry, LEGACY_INSTALL_KEY } from '../src/telemetry.js';
 
-function makeStorage() {
-  const m = new Map();
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function makeStorage(initial = {}) {
+  const m = new Map(Object.entries(initial));
+  const writes = [];
   return {
     getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(k, String(v)); },
-    dump: () => Object.fromEntries(m.entries())
+    setItem: (k, v) => { writes.push([k, String(v)]); m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+    dump: () => Object.fromEntries(m.entries()),
+    writes
   };
 }
 
@@ -56,7 +61,7 @@ test('disabled or empty endpoint sends nothing and leaves storage untouched', as
   assert.deepEqual(storage.dump(), {});
 });
 
-test('generates and reuses UUID install id without PII', async () => {
+test('sends an in-memory session UUID, new for every instance, never written to storage', async () => {
   const storage = makeStorage();
   const sent = [];
   const fetch = async (_url, init) => { sent.push(JSON.parse(init.body)); return { ok: true }; };
@@ -69,6 +74,7 @@ test('generates and reuses UUID install id without PII', async () => {
     capacitor: { getPlatform: () => 'android' }
   });
   t1.track('session_start');
+  t1.track('level_start', { level: 1 });
   assert.equal(await t1.flush(), true);
   t1.destroy();
 
@@ -80,14 +86,77 @@ test('generates and reuses UUID install id without PII', async () => {
   assert.equal(await t2.flush(), true);
   t2.destroy();
 
-  assert.match(t1.install, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.equal(t1.install, t2.install);
+  assert.match(t1.session, UUID_RE);
+  assert.match(t2.session, UUID_RE);
+  assert.notEqual(t1.session, t2.session);
+  assert.equal(sent[0].session, t1.session);
+  assert.equal(sent[1].session, t2.session);
+
+  // Only game, version, session, platform and events — no install id, device data or PII
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['events', 'game', 'platform', 'session', 'version']);
+  assert.deepEqual(Object.keys(sent[0].events[0]).sort(), ['name', 'props', 't']);
   assert.equal(sent[0].game, 'snapblok');
   assert.equal(sent[0].version, '1.2.3');
   assert.equal(sent[0].platform, 'android');
   assert.equal(sent[1].platform, 'web');
   assert.equal(sent[0].events[0].name, 'session_start');
   assert.equal(typeof sent[0].events[0].t, 'number');
+
+  // Nothing in storage holds a session id; only the daily counter is written
+  const raw = JSON.stringify(storage.dump()) + JSON.stringify(storage.writes);
+  assert.equal(raw.includes(t1.session), false);
+  assert.equal(raw.includes(t2.session), false);
+  assert.deepEqual([...new Set(storage.writes.map(([k]) => k))], ['cl.telemetry.snapblok.daily']);
+  assert.deepEqual(Object.keys(JSON.parse(storage.dump()['cl.telemetry.snapblok.daily'])).sort(), ['count', 'day']);
+});
+
+test('removes legacy install id and offline queue left by older builds (also when disabled)', async () => {
+  const legacyQueue = JSON.stringify([{ t: 1, name: 'level_start', props: { level: 9 } }]);
+  for (const enabled of [true, false]) {
+    const storage = makeStorage({
+      [LEGACY_INSTALL_KEY]: '11111111-1111-4111-8111-111111111111',
+      'cl.telemetry.g.queue': legacyQueue,
+      'cl.telemetry.other.queue': legacyQueue,
+      'unrelated.key': 'keep'
+    });
+    const sent = [];
+    const tel = createTelemetry({
+      game: 'g', version: '1', endpoint: 'https://x.test/t', enabled,
+      storage,
+      fetch: async (_u, i) => { sent.push(JSON.parse(i.body)); return { ok: true }; },
+      win: makeTarget(), doc: makeTarget(), flushIntervalMs: 0
+    });
+    const dump = storage.dump();
+    assert.equal(LEGACY_INSTALL_KEY in dump, false);
+    assert.equal('cl.telemetry.g.queue' in dump, false);
+    assert.equal(dump['unrelated.key'], 'keep');
+    assert.equal(dump['cl.telemetry.other.queue'], legacyQueue); // other game's key, cleaned by that game
+    // Events from the previous run are dropped, not re-sent with the new session id
+    assert.equal(tel.queueLength, 0);
+    assert.equal(await tel.flush(), false);
+    assert.equal(sent.length, 0);
+    tel.destroy();
+  }
+});
+
+test('storage errors (private mode, missing removeItem) do not break telemetry', async () => {
+  const throwing = {
+    getItem() { throw new Error('denied'); },
+    setItem() { throw new Error('denied'); },
+    removeItem() { throw new Error('denied'); }
+  };
+  for (const storage of [throwing, null, { getItem: () => null, setItem() {} }]) {
+    const sent = [];
+    const tel = createTelemetry({
+      game: 'g', version: '1', endpoint: 'https://x.test/t', storage,
+      fetch: async (_u, i) => { sent.push(JSON.parse(i.body)); return { ok: true }; },
+      win: makeTarget(), doc: makeTarget(), flushIntervalMs: 0
+    });
+    assert.equal(tel.track('session_start'), true);
+    assert.equal(await tel.flush(), true);
+    assert.match(sent[0].session, UUID_RE);
+    tel.destroy();
+  }
 });
 
 test('sanitizes props: max 8 fields, only finite numbers and short strings', async () => {
@@ -182,7 +251,7 @@ test('captures window.onerror and unhandledrejection, caps stack to 2 KB, dedupl
   assert.equal(sent[1].events.length, 1);
 });
 
-test('retains queue in localStorage when offline and caps queue at 200', async () => {
+test('keeps the queue in memory while offline, caps it at 200 and never persists it', async () => {
   const storage = makeStorage();
   let online = false;
   const sent = [];
@@ -192,34 +261,38 @@ test('retains queue in localStorage when offline and caps queue at 200', async (
     return { ok: true };
   };
 
-  const t1 = createTelemetry({
+  const tel = createTelemetry({
     game: 'g', version: '1', endpoint: 'https://x.test/t',
     storage, fetch, win: makeTarget(), doc: makeTarget(), flushIntervalMs: 0
   });
-  for (let i = 0; i < 230; i++) t1.track('level_start', { level: i });
-  assert.equal(t1.queueLength, 200);
-  assert.equal(await t1.flush(), false);
-  assert.equal(t1.queueLength, 200);
-  t1.destroy();
+  for (let i = 0; i < 230; i++) tel.track('level_start', { level: i });
+  assert.equal(tel.queueLength, 200);
+  assert.equal(await tel.flush(), false);
+  assert.equal(tel.queueLength, 200);
+  assert.equal('cl.telemetry.g.queue' in storage.dump(), false);
 
-  // Reload from localStorage in a new instance, go online, flush in batches of 50
+  // Back online in the same session: flush in batches of 50, all with this session id
   online = true;
-  const t2 = createTelemetry({
-    game: 'g', version: '1', endpoint: 'https://x.test/t',
-    storage, fetch, win: makeTarget(), doc: makeTarget(), flushIntervalMs: 0
-  });
-  assert.equal(t2.queueLength, 200);
-  assert.equal(await t2.flush(), true);
+  assert.equal(await tel.flush(), true);
   assert.equal(sent[0].events.length, 50);
   assert.equal(sent[0].events[0].props.level, 30); // oldest 30 dropped when queue exceeded 200
-  assert.equal(t2.queueLength, 150);
+  assert.equal(tel.queueLength, 150);
 
-  while (t2.queueLength > 0) await t2.flush();
-  t2.destroy();
+  while (tel.queueLength > 0) await tel.flush();
   assert.equal(sent.reduce((n, b) => n + b.events.length, 0), 200);
+  assert.ok(sent.every((b) => b.session === tel.session));
+  tel.destroy();
+
+  // A new run starts with an empty queue
+  const next = createTelemetry({
+    game: 'g', version: '1', endpoint: 'https://x.test/t',
+    storage, fetch, win: makeTarget(), doc: makeTarget(), flushIntervalMs: 0
+  });
+  assert.equal(next.queueLength, 0);
+  next.destroy();
 });
 
-test('enforces daily cap of 500 events per installation and resets next day', async () => {
+test('enforces daily cap of 500 events per device and resets next day', async () => {
   const storage = makeStorage();
   let currentMs = Date.UTC(2026, 11, 7, 10, 0, 0);
   const sent = [];

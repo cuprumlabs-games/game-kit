@@ -17,7 +17,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
 | rng | `game-kit/rng` | deterministyczny PRNG: `mulberry32`, `hashSeed` (Pourly), `hashSeedXor` (Wordrift), `shuffle`, `pick` (również z `game-kit`) |
-| telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, kolejka offline, paczki |
+| telemetry | `game-kit/telemetry` | `createTelemetry(...)`: błędy JS + zdarzenia postępu, identyfikator sesji tylko w pamięci, paczki, retencja 90 dni w n8n |
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
 | CI | `templates/android.yml` | GitHub Actions: debug APK w PR/`workflow_dispatch` (2 dni) + podpisany AAB z `main`/tagów `v*` (7 dni), odporne na limit artefaktów |
@@ -248,7 +248,7 @@ Od wersji `1.2.0` gracz może zaktualizować grę jednym dotknięciem bez szukan
 
 ### Telemetria (`game-kit/telemetry`)
 
-Anonimowe zdarzenia postępu oraz wyłapywanie błędów JS (`window.onerror`, `unhandledrejection`) bez danych osobowych i bez identyfikatora reklamowego (tylko losowy UUID instalacji w `localStorage`).
+Anonimowe zdarzenia postępu oraz wyłapywanie błędów JS (`window.onerror`, `unhandledrejection`) bez danych osobowych, bez identyfikatora reklamowego i bez identyfikatora zapisanego na urządzeniu. Od 1.9.2 (wariant A, zgłoszenie #26) jedynym identyfikatorem jest losowy UUID **sesji** (`telemetry.session`, pole `session` w ładunku): tylko w pamięci, nowy przy każdym uruchomieniu gry.
 
 ```js
 import { createTelemetry } from 'game-kit/telemetry';
@@ -269,9 +269,33 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 ```
 
 - **Błędy JS**: automatycznie wysyłane jako `error` (`msg`, `stack` max 2 KB, `src`, `line`, `hash`), deduplikowane w obrębie sesji po hashu `msg+src+line`.
-- **Limity i kolejka**: maks. 8 pól w `props` (wyłącznie skończone liczby i krótkie napisy do 128 znaków), kolejka offline w `localStorage` (maks. 200 zdarzeń), paczki po maks. 50 zdarzeń, maks. 500 zdarzeń dziennie na instalację.
+- **Limity i kolejka**: maks. 8 pól w `props` (wyłącznie skończone liczby i krótkie napisy do 128 znaków), kolejka offline **tylko w pamięci** (maks. 200 zdarzeń), paczki po maks. 50 zdarzeń, maks. 500 zdarzeń dziennie na urządzenie.
+- **Kolejka a identyfikator sesji (wybrany wariant: odrzucanie)**: zdarzenia, których nie udało się wysłać do zamknięcia gry (brak sieci przez całą sesję), przepadają. Nie trafiają do `localStorage`, więc nie da się ich przypisać do kolejnego uruchomienia, a na urządzeniu nie zostaje żaden identyfikator. To prostsze niż zapisywanie `session` w każdym zdarzeniu i dzielenie paczek według sesji. W obrębie sesji kolejka czeka na sieć i wysyła się co 30 s. W `localStorage` zostaje tylko dzienny licznik limitu `cl.telemetry.<gra>.daily` = `{ day, count }` (bez identyfikatora).
+- **Sprzątanie po starszych buildach**: przy każdym `createTelemetry` (także z `enabled: false`) usuwane są `cl.telemetry.install` (dawny trwały UUID instalacji, stała `LEGACY_INSTALL_KEY`) i `cl.telemetry.<gra>.queue` (dawna kolejka offline). Zdarzenia z tej kolejki są odrzucane.
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
+- **Ładunek** (jedyne wysyłane pola): `{ game, version, session, platform, events: [{ t, name, props }] }`. `platform` to `android` / `ios` / `web` z Capacitora. Bez adresu IP (tabele go nie mają, a workflow ma wyłączone zapisywanie danych wykonań, w których n8n trzymałby nagłówki żądania; sprawdź też, czy reverse proxy przed n8n nie loguje IP dłużej niż trzeba), bez e-maila, modelu urządzenia, wersji systemu, języka i identyfikatora reklamowego.
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
+- **Migracja do 1.9.2**: uruchom ponownie `tools/telemetry.sql` na istniejącej bazie (idempotentny: `ADD COLUMN IF NOT EXISTS session`, `CREATE INDEX IF NOT EXISTS`) i zaimportuj workflow na nowo. Webhook przejściowo przyjmuje też stare ładunki z `install` (zapis w kolumnie `install`, `session` = `''`), żeby starsze buildy nie dostawały 400.
+- **Retencja 90 dni**: gałąź „Daily Retention” (Schedule Trigger, codziennie o 3:00 czasu serwera n8n) usuwa `cl_events` z `ts` starszym niż 90 dni oraz `cl_seen_errors` z `first_seen` starszym niż 90 dni (po sprawdzeniu, że kolumna istnieje). Workflow musi być **aktywny**, inaczej harmonogram nie działa.
+- **Statystyki** (`cl-telemetry-stats`): liczą **sesje**, nie instalacje: `dau_7d[].sessions` (sesje dziennie), `level_complete[].sessions`, `top_errors[].sessions`. Wiersze ze starych buildów liczą się po `install`, dopóki nie wygasną po 90 dniach.
+
+#### Telemetria w polityce prywatności i w formularzu „Bezpieczeństwo danych” (Google Play)
+
+Dotyczy gier z włączoną telemetrią (`enabled: true` i ustawiony endpoint).
+
+| Pytanie w formularzu | Odpowiedź |
+|---|---|
+| Zbierane typy danych | **Aktywność w aplikacji → Interakcje z aplikacją** (zdarzenia: start sesji, poziomy, obejrzane reklamy z nagrodą, zakup bez kwoty); **Informacje o aplikacji i jej wydajności → Logi awarii** (błędy JS: komunikat, stos do 2 KB, plik, linia) i **Diagnostyka** (wersja gry, platforma) |
+| Cel | Analityka, działanie aplikacji (wykrywanie i naprawa błędów) |
+| Udostępnianie innym firmom | **Nie** (dane trafiają tylko na serwer studia: n8n + Postgres) |
+| Przetwarzanie efemeryczne / opcjonalne | Zbieranie automatyczne, bez konta; nie jest wymagane do gry |
+| Szyfrowanie w transmisji | **Tak**, HTTPS (endpoint musi być `https://`) |
+| Usuwanie danych | Automatycznie po **90 dniach**. Danych nie da się powiązać z osobą ani urządzeniem, więc nie ma czego usuwać na żądanie poza tym okresem |
+| Identyfikatory urządzenia / reklamowe | **Brak**. Tylko losowy identyfikator sesji, nowy przy każdym uruchomieniu i niezapisywany na urządzeniu |
+
+Tekst do polityki prywatności (do dostosowania):
+
+> Gra wysyła na nasz serwer anonimowe dane o działaniu aplikacji: zdarzenia z rozgrywki (np. ukończenie poziomu), raporty błędów oraz wersję gry i platformę (Android/iOS/web). Każde uruchomienie gry ma nowy, losowy identyfikator sesji, który nie jest zapisywany na urządzeniu, więc nie łączymy kolejnych uruchomień ani nie identyfikujemy urządzenia czy osoby. Nie zbieramy identyfikatora reklamowego, adresu IP, adresu e-mail ani danych o urządzeniu. Dane są przesyłane przez HTTPS, nie są udostępniane innym firmom i są automatycznie usuwane po 90 dniach. Cel: wykrywanie błędów i ulepszanie gry.
 
 ## „Inne gry Cuprum Labs” (`game-kit/crosspromo`)
 
@@ -365,6 +389,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.1`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.2`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.2 (2026-12-23)
+- **Telemetria bez trwałego identyfikatora (wariant A, zgłoszenie #26).** `createTelemetry` wysyła `session`, czyli losowy UUID sesji: tylko w pamięci, nowy przy każdym uruchomieniu. Nie ma już `cl.telemetry.install` w `localStorage` ani pola `install` w ładunku. `telemetry.install` zastąpiło `telemetry.session`.
+- **Kolejka tylko w pamięci.** Zdarzenia niewysłane do zamknięcia gry przepadają (bez przenoszenia do kolejnej sesji). Przy starcie (także z `enabled: false`) usuwane są `cl.telemetry.install` i `cl.telemetry.<gra>.queue` ze starszych buildów. W `localStorage` zostaje tylko dzienny licznik `{ day, count }`. Nowy eksport `LEGACY_INSTALL_KEY`.
+- **Backend** (`tools/telemetry.sql`, `tools/n8n-telemetry.json`): kolumna `session` (migracja `ADD COLUMN IF NOT EXISTS`, plik idempotentny), indeksy `idx_cl_events_game_session`, `idx_cl_events_ts`, `idx_cl_seen_errors_first_seen`. Webhook waliduje `session` i przejściowo przyjmuje `install` od starszych buildów. **Retencja 90 dni**: gałąź „Daily Retention” (Schedule Trigger codziennie o 3:00) usuwa stare `cl_events` i `cl_seen_errors`. Workflow nie zapisuje danych wykonań (w nich byłyby nagłówki z IP).
+- **`cl-telemetry-stats` liczy sesje zamiast instalacji**: `dau_7d[].sessions` (było `active_installs`), `level_complete[].sessions` i `top_errors[].sessions` (było `installs`).
+- README: opis danych do polityki prywatności i formularza „Bezpieczeństwo danych” w Google Play.
+- Gry: podbić zależność, uruchomić ponownie `tools/telemetry.sql`, zaimportować workflow na nowo i włączyć go (harmonogram retencji). Kod gier się nie zmienia, chyba że czyta `telemetry.install`.
+
 ## 1.9.1 (2026-12-23)
 - Linia „Reklamy: …” w zgłoszeniu błędu działa także wtedy, gdy gra opakowuje `createAds` własnym obiektem bez gettera `status` (Miedziak, Hexpile, Pourly i inne). `createAds` zostawia odwołanie w `globalThis.__clAds`.
 
