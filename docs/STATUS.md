@@ -24,6 +24,29 @@ Zostało:
 - Po ok. 90 dniach od wydania gier z 1.9.2: usunąć akceptację `install` z webhooka i kolumnę `install`.
 - Uzupełnić politykę prywatności i formularz „Bezpieczeństwo danych” w grach przy włączaniu telemetrii.
 - [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
+- [x] 1.9.3 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
+
+## #24 Stan reklam w telemetrii i alert, gdy reklamy w sklepie nie działają — [x] zrobione (1.9.3, 2026-12-23)
+
+Zrobione:
+- `createAds({ telemetry })`: po każdym `init()` zdarzenie `ads_state` `{ status }` (= `ads.status`), pierwszy stan w sesji i potem tylko zmiany, maks. 5 na sesję. Błąd albo wyłączona telemetria nie psują reklam.
+- `tools/n8n-telemetry.json`: gałąź `IF Ads Not Working` → `Insert New Ads Alert` (`cl_seen_alerts`, `ON CONFLICT DO NOTHING`) → `Telegram Ads Alert` przy pierwszym `unavailable…`/`demo` dla gry + wersji. Statystyki: `ads_state_7d` na grę i wersję.
+- `tools/telemetry.sql`: tabela `cl_seen_alerts` i indeks `idx_cl_events_ads_state` (`IF NOT EXISTS`, plik można uruchomić na istniejącej bazie).
+- Testy: `tests/adsTelemetry.test.js` (wysyłka, brak duplikatów, limit, wyłączona telemetria), `tests/n8nWorkflow.test.js` (spójność workflow, flaga alertu w węźle Code, zapytanie statystyk). README i CHANGELOG.
+- Wersja **1.9.1**: 1.9.0 zostawione dla zadania z językami (w chwili pracy `main` = 1.8.2). Przed scaleniem sprawdzić, czy numer nadal jest wolny.
+
+### 2026-12-23: poprawki po przeglądzie (PR #27)
+- Scalony `main` (1.9.0, języki). Wersja zostaje **1.9.1** (1.9.2 zajmuje PR #29, telemetria wariant A).
+- Alert reklam tylko z buildów natywnych: `isAdsAlert` wymaga `platform !== 'web'`, więc `demo` z przeglądarki nie zajmuje wpisu w `cl_seen_alerts` i nie wycisza późniejszego alertu z Androida. Test: `web`/brak platformy + `demo` → brak alertu, `ios` → alert.
+- `Insert New Ads Alert` ma jawne `alwaysOutputData: false` (duplikat nie uruchomi Telegrama).
+- `ads_state_7d`: wersje sortowane po ostatnim zdarzeniu wersji (`version_last_seen`), nie po tekście (`'1.9.1'` > `'1.10.0'`). Dwa poziomy podzapytań, bo Postgres nie pozwala zagnieżdżać funkcji okna.
+- Sprawdzone na PGlite (Postgres w WASM): `telemetry.sql` uruchomiony dwa razy, `Query Stats` zwraca 1.10.0 przed 1.9.1 i pomija dane starsze niż 7 dni, `Insert New Ads Alert` zwraca wiersz tylko za pierwszym razem.
+
+Zostało:
+- Na prawdziwym serwerze: uruchomić `tools/telemetry.sql`, zaimportować workflow na nowo, wysłać próbne `ads_state` `demo` i sprawdzić alert oraz `cl-telemetry-stats`.
+- W grach: po zatwierdzeniu telemetrii (`TELEMETRY_APPROVED = true`) przekazać `telemetry` do `createAds`.
+- Przy scalaniu z PR #29: objąć retencją 90 dni także `cl_seen_alerts` i przenieść `ads_state_7d` na liczenie sesji zamiast `install`.
+- Uwaga: przejściowe `unavailable` przy starcie (np. wtyczka gotowa dopiero później) też da jeden alert na wersję.
 
 ## #23 Języki DE, ES, PT-BR — [x] zrobione (1.9.0, 2026-12-23)
 Zrobione:
@@ -71,3 +94,4 @@ Zostało: jak niżej (wpięcie w gry, sprawdzenie na instalacji ze Sklepu Play),
 Zrobione: moduł `game-kit/review` (`createReview({ save, ui, plugin, now, isPlaying })`, `maybeAsk({ reason })`) na `@capacitor-community/in-app-review`, z progami 3 dni / 5 pozytywnych momentów / 30 dni odstępu / maks. 3 prośby (wszystkie jako opcje), bez pytania w trakcie gry i nad oknami game-kit (`ui.isBusy()`); web, brak wtyczki i offline to ciche no-op. Wiersz „Oceń grę” w Ustawieniach (`game.appId`, `market://` z fallbackiem na https), teksty PL/EN, testy `tests/review.test.js`, README z instrukcją sprawdzenia na telefonie. Wydanie jako 1.6.0 zamiast 1.3.0 z treści zgłoszenia, bo 1.3–1.5 już istniały.
 
 Zostało: wpiąć `createReview` w gry (po wygranym poziomie / nowym rekordzie, `npm i @capacitor-community/in-app-review`, `game.appId` w `createUI`), podbić w nich zależność game-kit do commita z 1.6.0 i sprawdzić okno na instalacji ze Sklepu Play (test wewnętrzny / Internal app sharing).
+- Przy scalaniu: numer zmieniony na **1.9.3** (1.9.1 = fallback statusu reklam, 1.9.2 = telemetria wariant A). `ads_state_7d` liczy `sessions` zamiast `installs`.

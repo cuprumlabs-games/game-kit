@@ -6,7 +6,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 |---|---|---|
 | save | `game-kit/save` | `createSave({ key, defaults })`: profil w localStorage, monety, dzienny prezent |
 | i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN/DE/ES/PT-BR + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
-| ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
+| ads | `game-kit/ads` | `createAds({ config, save, t, telemetry? })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce, stan reklam w telemetrii |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
 | age | `game-kit/age` | `getAgeSignal()`: Play Age Signals (Brazylia/ECA Digital i inne kraje): przedział wieku z Google Play, blokada zakupów i reklamy niespersonalizowane dla nieletnich ([docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md)) |
@@ -273,6 +273,14 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Kolejka a identyfikator sesji (wybrany wariant: odrzucanie)**: zdarzenia, których nie udało się wysłać do zamknięcia gry (brak sieci przez całą sesję), przepadają. Nie trafiają do `localStorage`, więc nie da się ich przypisać do kolejnego uruchomienia, a na urządzeniu nie zostaje żaden identyfikator. To prostsze niż zapisywanie `session` w każdym zdarzeniu i dzielenie paczek według sesji. W obrębie sesji kolejka czeka na sieć i wysyła się co 30 s. W `localStorage` zostaje tylko dzienny licznik limitu `cl.telemetry.<gra>.daily` = `{ day, count }` (bez identyfikatora).
 - **Sprzątanie po starszych buildach**: przy każdym `createTelemetry` (także z `enabled: false`) usuwane są `cl.telemetry.install` (dawny trwały UUID instalacji, stała `LEGACY_INSTALL_KEY`) i `cl.telemetry.<gra>.queue` (dawna kolejka offline). Zdarzenia z tej kolejki są odrzucane.
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
+- **Stan reklam (`ads_state`, od 1.9.3)**: przekaż ten sam obiekt do `createAds`, a po każdym `ads.init()` (także ponownym, przed reklamą) pójdzie zdarzenie `ads_state` z `{ status }` = `ads.status` (`admob`, `admob, consent: …`, `unavailable: …`, `demo`). Wysyłane najwyżej raz na sesję i ponownie tylko przy zmianie stanu (np. ponowny init zadziałał), maks. 5 razy na sesję. Bez danych osobowych. `telemetry` jest opcjonalne; wyłączona telemetria (`enabled: false` / pusty endpoint, np. `TELEMETRY_APPROVED = false`) nic nie wysyła.
+  ```js
+  const telemetry = createTelemetry({ game: 'mojagra', version: GAME_VERSION, endpoint: TELEMETRY_ENDPOINT, enabled: TELEMETRY_APPROVED });
+  const ads = createAds({ config: ADS, save, t: i18n.t, telemetry });
+  await ads.init(); // → ads_state { status: 'admob' }
+  ```
+  Workflow n8n wysyła na Telegram alert „📵 Reklamy nie działają” przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja, tylko z buildów natywnych (`platform` inne niż `web`; w przeglądarce `demo` jest zamierzone). Deduplikacja w tabeli `cl_seen_alerts`. Webhook `cl-telemetry-stats` zwraca dla każdej gry `ads_state_7d`: stany z ostatnich 7 dni według wersji, najnowsza wersja (wg ostatniego zdarzenia) pierwsza (`version`, `status`, `events`, `sessions`, `last_seen`).
+- **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`). Przy aktualizacji istniejącej bazy uruchom ponownie `tools/telemetry.sql` (same `CREATE … IF NOT EXISTS`, dochodzi tabela `cl_seen_alerts`) i zaimportuj workflow na nowo.
 - **Ładunek** (jedyne wysyłane pola): `{ game, version, session, platform, events: [{ t, name, props }] }`. `platform` to `android` / `ios` / `web` z Capacitora. Bez adresu IP (tabele go nie mają, a workflow ma wyłączone zapisywanie danych wykonań, w których n8n trzymałby nagłówki żądania; sprawdź też, czy reverse proxy przed n8n nie loguje IP dłużej niż trzeba), bez e-maila, modelu urządzenia, wersji systemu, języka i identyfikatora reklamowego.
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
 - **Migracja do 1.9.2**: uruchom ponownie `tools/telemetry.sql` na istniejącej bazie (idempotentny: `ADD COLUMN IF NOT EXISTS session`, `CREATE INDEX IF NOT EXISTS`) i zaimportuj workflow na nowo. Webhook przejściowo przyjmuje też stare ładunki z `install` (zapis w kolumnie `install`, `session` = `''`), żeby starsze buildy nie dostawały 400.
@@ -389,6 +397,7 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.2`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.3`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.3`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.
