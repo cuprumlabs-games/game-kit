@@ -50,6 +50,7 @@ export const KIT_STRINGS = {
     "settings.privacy": "Prywatność i reklamy",
     "settings.bugReport": "Zgłoś błąd",
     "settings.howTo": "Jak grać",
+    "settings.rate": "Oceń grę",
     "settings.ourGames": "Nasze gry",
     "crosspromo.title": "Inne gry Cuprum Labs",
     "crosspromo.see": "Zobacz",
@@ -91,7 +92,8 @@ export const KIT_STRINGS = {
     "update.downloadingProgress": "Pobieranie aktualizacji… {p}%",
     "update.ready": "Aktualizacja jest gotowa. Uruchom ponownie grę, aby ją zainstalować.",
     "update.restart": "Uruchom ponownie",
-    "tutorial.skip": "Pomiń"
+    "tutorial.skip": "Pomiń",
+    "review.rate": "Oceń grę w Sklepie Play"
   },
   "en": {
     "home.play": "Play",
@@ -142,6 +144,7 @@ export const KIT_STRINGS = {
     "settings.privacy": "Privacy & ads",
     "settings.bugReport": "Report a bug",
     "settings.howTo": "How to play",
+    "settings.rate": "Rate the game",
     "settings.ourGames": "Our games",
     "crosspromo.title": "More from Cuprum Labs",
     "crosspromo.see": "View",
@@ -183,6 +186,7 @@ export const KIT_STRINGS = {
     "update.downloadingProgress": "Downloading update… {p}%",
     "update.ready": "Update is ready. Restart the game to finish installing.",
     "update.restart": "Restart",
-    "tutorial.skip": "Skip"
+    "tutorial.skip": "Skip",
+    "review.rate": "Rate the game on Google Play"
   }
 };

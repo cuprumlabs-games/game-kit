@@ -12,6 +12,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | age | `game-kit/age` | `getAgeSignal()`: Play Age Signals (Brazylia/ECA Digital i inne kraje): przedział wieku z Google Play, blokada zakupów i reklamy niespersonalizowane dla nieletnich ([docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md)) |
 | crosspromo | `game-kit/crosspromo` | `createCrossPromo({ save, i18n, currentAppId })`: kafelek „Inne gry Cuprum Labs” i lista „Nasze gry” (offline, lista w `game-kit/games.json`) |
 | update | `game-kit/update` | `createUpdater({ ui, i18n, save })`: okno „Dostępna nowa wersja” (Google Play In-App Updates, tryb *flexible*) |
+| review | `game-kit/review` | `createReview({ save, ui, plugin, now })`: systemowa prośba o ocenę (Google Play In-App Review) w dobrym momencie, z limitami |
 | audio | `game-kit/audio` | `Sound` (WebAudio, bez plików), `makeHaptics` (Capacitor Haptics / vibrate) |
 | fx | `game-kit/fx` | cząsteczki (z limitem rozmiaru odłamków w `burst`), konfetti, napisy, błyski (`rect`/`circle`), fale, shake, easing |
 | gfx | `game-kit/gfx` | błyszczące sprite'y klocków, kolory, `roundRect`, cache |
@@ -131,6 +132,53 @@ const bonus = pick(['undo', 'hint', 'coin'], rnd);
 - `fx.flash(x, y, size, color, { shape: 'circle', delay: 0 })`: okrągła miękka poświata obok domyślnego zaokrąglonego kwadratu (zachowana pełna zgodność z wywołaniem `fx.flash(x, y, size, color, delay)`).
 - `fx.burst(x, y, color, size, { count, delay, power, maxSize = 16 })`: domyślny limit rozmiaru odłamka (`16` px) zapobiega ogromnym cząsteczkom przy dużych polach/kartach.
 
+## Prośba o ocenę w Sklepie Play (`game-kit/review`)
+
+Od wersji `1.7.0` gra może poprosić o ocenę **systemowym oknem Google Play In-App Review** (gracz ocenia bez wychodzenia z gry). Zgłoszenie #7 zakładało numer `1.3.0`, ale numery 1.3–1.6 były już zajęte przez wcześniejsze wydania, więc moduł wychodzi w `1.7.0` (zmiana wstecznie zgodna).
+
+- **Wybór wtyczki — `@capacitor-community/in-app-review`**: cienka nakładka na oficjalne **Google Play In-App Review API** (Play Core) na Androidzie i `SKStoreReviewController` na iOS, utrzymywana przez organizację Capacitor Community razem z innymi wtyczkami, których używamy; ma jedną metodę `requestReview()`, nie wymaga konfiguracji ani kluczy. `game-kit` nie dodaje jej jako zależności — instaluje ją gra.
+- **Instalacja w grze**:
+  ```bash
+  npm i @capacitor-community/in-app-review
+  npx cap sync android
+  ```
+- **Wpięcie w `src/main.js`**:
+  ```js
+  import { createReview } from 'game-kit/review';
+
+  const ui = createUI({ save, i18n, ads, store, game: { name: 'MojaGra', appId: 'pl.cuprumlabs.mojagra' } });
+  const review = createReview({
+    save, ui,                              // ui.isBusy(): nie pyta, gdy otwarte jest okno game-kit
+    isPlaying: () => state === 'playing'   // nie pyta w trakcie rozgrywki
+    // progi (wartości domyślne): minDays: 3, minMoments: 5, intervalDays: 30, maxAsks: 3
+  });
+
+  function onLevelWon() {
+    showLevelComplete({
+      onNext: () => {
+        // ekran wygranej zamknięty, rozgrywka jeszcze nie ruszyła = dobry moment
+        review.maybeAsk({ reason: 'level_won' });
+        startNextLevel();
+      }
+    });
+  }
+  // analogicznie po nowym rekordzie: review.maybeAsk({ reason: 'new_best' })
+  ```
+- **Kiedy pokaże się okno** — każde wywołanie `maybeAsk()` liczy **pozytywny moment** (`save.data.review.moments`), a prośba idzie do Google Play tylko gdy jednocześnie:
+  - gra była uruchomiona w co najmniej **3 różnych dniach** kalendarzowych (`minDays`; dzień liczy się przy `createReview()` i przy każdym `maybeAsk()`),
+  - było co najmniej **5 pozytywnych momentów** (`minMoments`),
+  - od ostatniej prośby minęło **≥ 30 dni** (`intervalDays`) i było ich łącznie mniej niż **3** (`maxAsks`, czyli maks. 3 prośby na instalację),
+  - nie trwa rozgrywka (`isPlaying()` albo `maybeAsk({ playing: true })`) i nie jest otwarte żadne okno game-kit (`ui.isBusy()`: overlay, samouczek, coach mark; można też podać własne `isBusy`). `ui.isBusy()` widzi tylko okna otwarte przez `ui.*` (`ui.showPause()`, `ui.createCoachMark()`, `ui.showTutorial()` itd.); `createCoachMark` / `showTutorial` importowane bezpośrednio z `game-kit/ui` nie są śledzone — w grach z `review` używaj wersji z `ui.` albo podaj własne `isBusy`. Wywołuj `maybeAsk()` po zakończeniu rundy (ekran wygranej zamknięty, nowy rekord), nie w trakcie gry.
+  Stan jest w `save.data.review` (`days`, `lastDay`, `moments`, `asks`, `lastAsk`, `lastReason`). `review.blocker()` zwraca powód pominięcia (`'days'`, `'moments'`, `'interval'`, `'limit'`, `'playing'`, `'busy'` lub `''`) — przydatne przy testach.
+- **Bez własnego okna „Czy podoba Ci się gra?”**: zasady Google Play zabraniają filtrowania ocen (pytania przed oknem systemowym i kierowania do Sklepu tylko zadowolonych). Używamy wyłącznie okna systemowego. Google sam decyduje, czy je pokazać (ma własne limity), i **nie informuje, czy gracz ocenił** — to normalne, dlatego `maybeAsk()` zwraca jedynie `true`, gdy prośba została przekazana do Google Play.
+- **Web, brak wtyczki, offline, błąd API**: `maybeAsk()` nic nie pokazuje, nie rzuca błędów i nie liczy nieudanej prośby (spróbuje przy kolejnym pozytywnym momencie).
+- **Wiersz „Oceń grę” w Ustawieniach**: pojawia się w `ui.showSettings()`, gdy `createUI({ game: { appId } })` dostało poprawny identyfikator aplikacji (`buildStoreUrls(appId)` z `game-kit/crosspromo` zwraca adresy; przy `appId` bez kropki lub z myślnikiem wiersza nie ma). Otwiera stronę gry w Sklepie Play tym samym `openStoreUrl` co crosspromo: na Androidzie najpierw `market://details?id=<appId>`, a gdy się nie da — `https://play.google.com/store/apps/details?id=<appId>`. Kolejność: `openUrl` z `createUI` (tu wywołanie bez wyniku uznajemy za sukces), `@capacitor/app-launcher`, a bez natywnego openera `window.location`. Jeśli natywny opener nie otworzy żadnego adresu, `ui.openStorePage()` zwraca `false` i nie przekierowuje WebView na `market://`. Wyłączenie: `createUI({ rate: false })` albo `ui.showSettings({ rate: false })`. To samo bez ustawień: `ui.openStorePage()`.
+- **Jak sprawdzić na telefonie**:
+  1. In-App Review działa **tylko dla instalacji ze Sklepu Play** — debug APK z GitHub Actions ani `adb install` nie pokażą okna.
+  2. Najwygodniej: wgraj AAB do **testu wewnętrznego**, zainstaluj grę z linku testera (konto testera bez wcześniejszej recenzji tej gry). Okno w teście wewnętrznym **może się nie pokazać — to normalne** (limity Google, konto już oceniało). Do pewnego sprawdzenia samego okna Google zaleca *Internal app sharing* (tam okno pokazuje się zawsze, a przycisk „Prześlij” jest nieaktywny).
+  3. Żeby nie czekać 3 dni, w wersji testowej utwórz moduł z niższymi progami, np. `createReview({ save, ui, minDays: 1, minMoments: 1 })`, albo w konsoli WebView (`chrome://inspect`) ustaw `save.data.review.days = 3; save.data.review.moments = 4` i wygraj poziom.
+  4. Sprawdź, że okno nie pojawia się w trakcie rozgrywki ani nad innym oknem gry, a wiersz „Oceń grę” w Ustawieniach otwiera stronę gry w aplikacji Sklep Play.
+
 ## Zgłaszanie błędów (e-mail)
 
 Od wersji `1.1.0` ekran ustawień (`ui.showSettings`) ma przycisk **„Zgłoś błąd”** (nad „Prywatność i reklamy”), który otwiera okno `ui.showBugReport`:
@@ -226,7 +274,7 @@ ui.showSettings({ ... });     // wiersz „Nasze gry” → okno z pełną list�
 - **`currentAppId` jest wymagany.** `createUI` bierze go z `crossPromo.currentAppId` albo z `game.appId`. Bez niego moduł nie pokazuje nic (pusty kafelek i brak wiersza „Nasze gry”), żeby gra nigdy nie reklamowała samej siebie.
 - **Losowanie**: `pick()` zwraca losową **inną** włączoną grę, nigdy tę samą dwa razy z rzędu (`save.data.crossPromo.lastId`). Gry z `enabled: false` (np. Pasjans przed publikacją) są pomijane. Na ekranie startowym gra jest losowana raz na sesję; powrót do menu pokazuje ten sam kafelek.
 - **„×”** ukrywa kafelek na 7 dni (`save.data.crossPromo.dismissedAt`, `CROSS_PROMO_DISMISS_MS`). Lista w Ustawieniach zostaje dostępna.
-- **Otwieranie sklepu**: na Androidzie najpierw `market://details?id=<appId>`, potem `https://play.google.com/store/apps/details?id=<appId>`. Poza Androidem od razu adres https. Kolejność openerów: `crossPromo.openUrl` (jeśli podany), potem `Capacitor.Plugins.AppLauncher.openUrl`, na końcu `location.href`. Za sukces uznajemy tylko `true` albo `{ completed: true }`; `undefined`, `null` i `{ completed: false }` uruchamiają fallback na https. Przy `location.href` sprawdzamy po 1,5 s (`fallbackMs`), czy strona nadal jest widoczna; jeśli tak, otwieramy adres https.
+- **Otwieranie sklepu**: na Androidzie najpierw `market://details?id=<appId>`, potem `https://play.google.com/store/apps/details?id=<appId>`. Poza Androidem od razu adres https. Kolejność openerów: `crossPromo.openUrl` (jeśli podany), potem `Capacitor.Plugins.AppLauncher.openUrl`, na końcu `location.href`. Za sukces uznajemy tylko `true` albo `{ completed: true }`; `undefined`, `null` i `{ completed: false }` uruchamiają fallback na https. Gdy natywny opener jest dostępny, ale nie otworzy żadnego adresu (np. brak Sklepu Play), `open()` zwraca `false` i **nie** przechodzi już do `location.href` (żeby WebView nie pokazał błędu `ERR_UNKNOWN_URL_SCHEME` zamiast gry). Bez natywnego openera, przy `location.href`, sprawdzamy po 1,5 s (`fallbackMs`), czy strona nadal jest widoczna; jeśli tak, otwieramy adres https.
 - `openUrl` z `createUI` (używany do `mailto:`) **nie** jest przekazywany do crosspromo, bo nie zwraca wyniku. Własny opener podaj w `crossPromo: { openUrl }`.
 
 Opcje `crossPromo` (obiekt): `currentAppId`, `games` (własna lista), `openUrl(url, urls)`, `android` (wymuszenie platformy), `fallbackMs`, `rng`, `now`. Można też podać gotowy obiekt z `createCrossPromo(...)`. Pojedynczy ekran wyłączysz przez `showHome({ crossPromo: false })` lub `showSettings({ ourGames: false })`.

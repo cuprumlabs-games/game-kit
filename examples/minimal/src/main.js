@@ -10,6 +10,7 @@ import { createStore } from '../../../src/iap.js';
 import { getAgeSignal } from '../../../src/age.js';
 import { createUI, h } from '../../../src/ui.js';
 import { createUpdater } from '../../../src/update.js';
+import { createReview } from '../../../src/review.js';
 import { Sound, makeHaptics } from '../../../src/audio.js';
 import { FX } from '../../../src/fx.js';
 import { makeBlockSprite } from '../../../src/gfx.js';
@@ -47,7 +48,18 @@ const ui = createUI({
 });
 ui.initLayer(document.getElementById('layer'));
 const updater = createUpdater({ ui, i18n, save });
-const hud = ui.createHud(document.getElementById('ui'), { onPause: () => {}, onCoins: () => ui.showShop({ onClose: () => {}, refresh: () => hud.refresh() }) });
+let playing = false;
+// Review: never ask mid-round; isPlaying + ui.isBusy() guard it. On web it is a no-op.
+const review = createReview({ save, ui, isPlaying: () => playing });
+// End of round (pause button here) = positive moment if it is a new best.
+function endRound() {
+  playing = false;
+  if (score > save.data.best) {
+    save.data.best = score; save.persist(true);
+    review.maybeAsk({ reason: 'new_best' });
+  }
+}
+const hud = ui.createHud(document.getElementById('ui'), { onPause: endRound, onCoins: () => ui.showShop({ onClose: () => {}, refresh: () => hud.refresh() }) });
 
 // --- tiny game
 const cv = document.getElementById('game');
@@ -59,7 +71,7 @@ addEventListener('resize', resize); resize();
 const move = () => { x = 20 + Math.random() * (innerWidth - size - 40); y = 160 + Math.random() * (innerHeight - size - 260); };
 cv.addEventListener('pointerdown', (e) => {
   if (e.clientX > x && e.clientX < x + size && e.clientY > y && e.clientY < y + size) {
-    score += 10; hud.setScore(score); sound.clear(1, 1); haptic('medium');
+    score += 10; playing = true; hud.setScore(score); sound.clear(1, 1); haptic('medium');
     fx.burst(x + size / 2, y + size / 2, theme().color, size); fx.text('+10', x + size / 2, y, 'score', theme().color); move();
   }
 });
@@ -76,4 +88,4 @@ ui.showHome({ title: 'demo', colors: ['#ff4f6d', '#ffd23f', '#22c7ee', '#3ddc84'
 ads.init();   // AdMob + age flags (waits for the age signal)
 store.init(); // RevenueCat on device, mock in the browser
 updater.check();
-if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater };
+if (location.search.includes('debug')) window.__kit = { save, ui, hud, updater, review };

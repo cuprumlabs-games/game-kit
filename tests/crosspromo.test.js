@@ -265,6 +265,9 @@ test('URL builders and openStoreUrl build market:// and play.google.com URLs wit
     market: 'market://details?id=pl.cuprumlabs.hexpile',
     web: 'https://play.google.com/store/apps/details?id=pl.cuprumlabs.hexpile'
   });
+  assert.equal(buildStoreUrls(''), null);
+  assert.equal(buildStoreUrls('nodots'), null);
+  assert.equal(await openStoreUrl('nodots', { openUrl: () => true }), false);
   assert.equal(buildMarketUrl(''), '');
   assert.equal(buildPlayStoreUrl(''), '');
 

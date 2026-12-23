@@ -616,3 +616,27 @@ test('fade-out overlay does not intercept taps and Skip button meets touch targe
     assert.equal(layer.children.length, 0);
   });
 });
+
+test('ui.isBusy() is true while ui.createCoachMark() / ui.showTutorial() are on screen', async () => {
+  await withDom({ reducedMotion: true }, async ({ layer }) => {
+    const save = createSave({ key: 'busy.v1', storage: mem() });
+    const i18n = createI18n({ dicts: { pl: {}, en: {} } });
+    i18n.setLang('pl');
+    const ui = createUI({ save, i18n, ads: { isMock: true }, store: { products: [] }, autoCheck: false });
+    ui.initLayer(layer);
+    assert.equal(ui.isBusy(), false);
+
+    const coach = ui.createCoachMark();
+    assert.equal(ui.isBusy(), false, 'created but not shown');
+    coach.show({ rect: { x: 20, y: 100, w: 100, h: 50 }, text: 'Tap' });
+    assert.equal(ui.isBusy(), true);
+    coach.hide({ immediate: true });
+    assert.equal(ui.isBusy(), false);
+    coach.destroy();
+
+    const tour = ui.showTutorial([{ rect: { x: 20, y: 100, w: 100, h: 50 }, text: 'Krok 1' }]);
+    assert.equal(ui.isBusy(), true);
+    tour.skip();
+    assert.equal(ui.isBusy(), false);
+  });
+});

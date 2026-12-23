@@ -6,7 +6,14 @@
 - **`createStore({ age })`**: dla nieletnich i kont nadzorowanych `buy()` zwraca `{ ok: false, blocked: true }`, a `store.purchasesBlocked` jest `true`. Przywracanie zakupów działa.
 - **`createAds({ age })`**: dla nieletnich `npa: true` w żądaniach reklam oraz `tagForChildDirectedTreatment` (0–12) albo `tagForUnderAgeOfConsent` (13–17), `maxAdContentRating` i UMP `tagForUnderAgeOfConsent`. Reklamy z nagrodą zostają. Dodano `ads.agePolicy`.
 - **`ui.showShop`**: przy `store.purchasesBlocked` produkty mają wyłączony przycisk „Niedostępne” i notkę `shop.purchasesUnavailable`. Nowe teksty `shop.unavailable` i `shop.purchasesUnavailable` (PL/EN).
-- Bez `age` wszystko działa jak w 1.5.0 (wstecznie zgodne). Instrukcja: `docs/AGE-SIGNALS.md`.
+- Bez `age` wszystko działa jak w 1.7.0 (wstecznie zgodne). Instrukcja: `docs/AGE-SIGNALS.md`.
+
+## 1.7.0 (2026-12-23)
+- `game-kit/review` (`createReview`): prośba o ocenę systemowym oknem Google Play In-App Review (`@capacitor-community/in-app-review`) po pozytywnym momencie: progi `minDays: 3`, `minMoments: 5`, `intervalDays: 30`, `maxAsks: 3`, blokada w trakcie rozgrywki i przy otwartym oknie game-kit; web/brak wtyczki/offline = no-op. Stan w `save.data.review` (nowe pole w `KIT_DEFAULTS`). Zgłoszenie #7 zakładało `1.3.0`, numery 1.3–1.6 były już zajęte.
+- `createUI`: `ui.isBusy()`, `ui.openStorePage()` (korzysta z `openStoreUrl` z `game-kit/crosspromo`), wiersz „Oceń grę” w ustawieniach tylko przy poprawnym `game.appId` (`buildStoreUrls(appId)` zwraca adresy), opcja `rate: false`.
+- Teksty PL/EN: `settings.rate`, `review.rate` (etykieta dostępności przycisku).
+- `game-kit/crosspromo`: `buildStoreUrls(appId)` zwraca `null` dla niepoprawnego identyfikatora aplikacji (np. bez kropki, z myślnikiem); nowe `isValidAppId(appId)`.
+- `openStoreUrl`: gdy natywny opener (`AppLauncher.openUrl` / `App.openUrl`) nie otworzy ani `market://`, ani `https://`, funkcja zwraca `false` i nie ustawia już `location.href = market://` (w WebView mogło to zastąpić grę stroną `ERR_UNKNOWN_URL_SCHEME`).
 
 ## 1.6.0 (2026-12-22)
 - `game-kit/crosspromo` + `game-kit/games.json`: „Inne gry Cuprum Labs”, czyli promocja gier studia offline. `createCrossPromo({ save, i18n, currentAppId })` z `pick()` (losowa inna gra, bez powtórzeń z rzędu, pomija `enabled: false`), `list()`, `dismiss()` (ukrycie na 7 dni), `open()` (`market://` tylko na Androidzie, fallback na `https://play.google.com/...`; za sukces uznawane wyłącznie `true` / `{ completed: true }`).
