@@ -8,10 +8,25 @@
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
 - [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
-- [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
-- [x] 1.9.1 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
+- [x] 1.9.2 – telemetria: wariant A (identyfikator sesji tylko w pamięci) i retencja 90 dni (zgłoszenie #26)
 
-## #24 Stan reklam w telemetrii i alert, gdy reklamy w sklepie nie działają — [x] zrobione (1.9.1, 2026-12-23)
+## #26 Telemetria: wariant A (bez trwałego identyfikatora) i retencja 90 dni — [x] zrobione (1.9.2, 2026-12-23)
+
+Zrobione:
+- `src/telemetry.js`: pole `session` (UUID z `randomUUID`, tylko w pamięci, nowy na każdą instancję) zamiast `install`. Kolejka tylko w pamięci: zdarzenia z poprzedniej sesji są odrzucane, bo to prostsze niż zapisywanie `session` w każdym zdarzeniu. Przy starcie usuwane `cl.telemetry.install` i `cl.telemetry.<gra>.queue`.
+- `tools/telemetry.sql`: kolumna `session` (`ADD COLUMN IF NOT EXISTS`), nowe indeksy. `tools/n8n-telemetry.json`: walidacja `session` (przejściowo też `install`), `stats` liczy sesje, retencja 90 dni (Schedule Trigger codziennie o 3:00 → `cl_events` po `ts`, `cl_seen_errors` po `first_seen`, jeśli kolumna istnieje), wyłączone zapisywanie danych wykonań (nagłówki z IP).
+- Testy: `tests/telemetry.test.js` (brak identyfikatora w storage, nowy identyfikator na instancję, sprzątanie starego klucza i kolejki, błędy storage) i `tests/telemetryBackend.test.js` (struktura workflow, kod walidacji uruchamiany w node, gałąź retencji, idempotentność SQL). SQL i zapytania z workflow sprawdzone ręcznie na PGlite (Postgres w WASM): migracja starej bazy z `main` dwa razy, świeża baza dwa razy, insert, stats, retencja.
+- README (sekcja dla polityki prywatności i formularza „Bezpieczeństwo danych”), CHANGELOG. Wersja **1.9.2**, bo 1.9.0 i 1.9.1 rezerwują PR #28 (#23) i #27 (#24).
+
+Zostało:
+- Konflikty przy scalaniu z PR #27 (#24) w `tools/n8n-telemetry.json`, `tools/telemetry.sql`, README i CHANGELOG. Po scaleniu objąć retencją także `cl_seen_alerts` z #24 i zamienić tam `installs` na sesje w `ads_state_7d`.
+- Na serwerze: uruchomić ponownie `tools/telemetry.sql`, zaimportować workflow, **aktywować** go (bez tego harmonogram nie działa) i sprawdzić pierwsze wykonanie retencji. Workflow nie zaimportowano do prawdziwego n8n (brak instancji w tym środowisku).
+- Po ok. 90 dniach od wydania gier z 1.9.2: usunąć akceptację `install` z webhooka i kolumnę `install`.
+- Uzupełnić politykę prywatności i formularz „Bezpieczeństwo danych” w grach przy włączaniu telemetrii.
+- [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
+- [x] 1.9.3 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
+
+## #24 Stan reklam w telemetrii i alert, gdy reklamy w sklepie nie działają — [x] zrobione (1.9.3, 2026-12-23)
 
 Zrobione:
 - `createAds({ telemetry })`: po każdym `init()` zdarzenie `ads_state` `{ status }` (= `ads.status`), pierwszy stan w sesji i potem tylko zmiany, maks. 5 na sesję. Błąd albo wyłączona telemetria nie psują reklam.
@@ -79,3 +94,4 @@ Zostało: jak niżej (wpięcie w gry, sprawdzenie na instalacji ze Sklepu Play),
 Zrobione: moduł `game-kit/review` (`createReview({ save, ui, plugin, now, isPlaying })`, `maybeAsk({ reason })`) na `@capacitor-community/in-app-review`, z progami 3 dni / 5 pozytywnych momentów / 30 dni odstępu / maks. 3 prośby (wszystkie jako opcje), bez pytania w trakcie gry i nad oknami game-kit (`ui.isBusy()`); web, brak wtyczki i offline to ciche no-op. Wiersz „Oceń grę” w Ustawieniach (`game.appId`, `market://` z fallbackiem na https), teksty PL/EN, testy `tests/review.test.js`, README z instrukcją sprawdzenia na telefonie. Wydanie jako 1.6.0 zamiast 1.3.0 z treści zgłoszenia, bo 1.3–1.5 już istniały.
 
 Zostało: wpiąć `createReview` w gry (po wygranym poziomie / nowym rekordzie, `npm i @capacitor-community/in-app-review`, `game.appId` w `createUI`), podbić w nich zależność game-kit do commita z 1.6.0 i sprawdzić okno na instalacji ze Sklepu Play (test wewnętrzny / Internal app sharing).
+- Przy scalaniu: numer zmieniony na **1.9.3** (1.9.1 = fallback statusu reklam, 1.9.2 = telemetria wariant A). `ads_state_7d` liczy `sessions` zamiast `installs`.
