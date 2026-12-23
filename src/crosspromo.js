@@ -6,6 +6,7 @@
  */
 
 import defaultGames from './games.json' with { type: 'json' };
+import { matchLang, KIT_LANGS } from './i18n.js';
 
 export const CROSS_PROMO_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -141,7 +142,7 @@ export async function openStoreUrl(appId, { openUrl, android, fallbackMs = 1500 
 
 function getLang(i18n) {
   const raw = String(i18n?.lang || globalThis.document?.documentElement?.lang || 'en').toLowerCase();
-  return raw.startsWith('pl') ? 'pl' : 'en';
+  return matchLang(raw, KIT_LANGS, 'en');
 }
 
 function resolveText(value, lang) {

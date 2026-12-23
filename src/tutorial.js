@@ -10,6 +10,7 @@
  */
 
 import { KIT_STRINGS } from './strings.js';
+import { matchLang, KIT_LANGS } from './i18n.js';
 
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -28,7 +29,7 @@ function resolveDefaultSkipLabel(i18n, t) {
     globalThis.navigator?.language ||
     'pl'
   ).toLowerCase();
-  return lang.startsWith('en') ? KIT_STRINGS.en['tutorial.skip'] : KIT_STRINGS.pl['tutorial.skip'];
+  return KIT_STRINGS[matchLang(lang, KIT_LANGS, 'pl')]['tutorial.skip'];
 }
 
 function prefersReducedMotion() {

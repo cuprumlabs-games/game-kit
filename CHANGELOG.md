@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0 (2026-12-23)
+- **Niemiecki (`de`), hiszpański (`es`) i portugalski brazylijski (`pt`)** we wszystkich tekstach game-kit (`KIT_STRINGS`): sklep, ustawienia, zgłoszenie błędu, ocena, „Inne gry”, blokada zakupów, aktualizacja, prywatność, samouczek. Nieformalnie (du / tú / você). Krótsze etykiety tam, gdzie przycisk jest wąski, np. „Optionen” zamiast „Einstellungen”, „Ajustes” w ES/PT, „Gesperrt” / „Bloqueado” przy zablokowanych zakupach.
+- `LANG_LABELS.pt` to teraz „Português (Brasil)”.
+- `detect()` dopasowuje główny podtag i sprawdza całe `navigator.languages`: `pt-BR`/`pt-PT` → `pt`, `es-*` → `es`, `de-*` → `de`. Nowe `matchLang()` i `KIT_LANGS` w `game-kit/i18n`. Liczby w `pt` formatowane jak `pt-BR`.
+- Etykiety w mailu ze zgłoszeniem błędu, opisy w crosspromo i domyślne „Pomiń” w samouczku biorą język z tego samego dopasowania, więc działają też w DE/ES/PT. Do `KIT_STRINGS` doszło brakujące `bug.mailAds` (PL/EN/DE/ES/PT).
+- `src/games.json`: krótkie opisy gier w `de`, `es`, `pt`; Pasjans ma nazwy „Solitär”, „Solitario”, „Paciência”.
+- Testy `tests/i18n.test.js`: komplet kluczy i zmiennych `{n}` we wszystkich językach, długość etykiet przycisków, `detect()`, mail, crosspromo.
+- Gry: podbić zależność i dodać własne słowniki `de`, `es`, `pt` (osobne zadania w repozytoriach gier). Gra bez tych słowników dalej pokazuje tylko swoje języki.
+
 ## 1.8.2 (2026-12-23)
 - **Zgoda (UMP) nie wyłącza już reklam.** Do 1.8.1 błąd `requestConsentInfo` (np. brak komunikatu RODO w AdMob albo nieczytelna jeszcze konfiguracja konta) przerywał `init()`, a gra przechodziła na atrapę „Reklama · demo”, także na telefonach testerów. Teraz AdMob działa po `initialize()`, a błąd zgody jest tylko zapisywany.
 - **`ads.status`** to krótki stan reklam: `admob`, `admob, consent: …`, `unavailable: …` albo `demo`. Trafia do zgłoszenia błędu jako linia „Reklamy: …”, więc przyczynę widać bez logów z telefonu.
