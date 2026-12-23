@@ -125,3 +125,36 @@ test('no prompt when the age is already shared, or without an age source', async
   await b.buy('coins_500');
   assert.equal(asked, 0);
 });
+
+test('consent error does not switch AdMob off; status explains it', async () => {
+  const prev = globalThis.Capacitor;
+  const shown = [];
+  globalThis.Capacitor = {
+    getPlatform: () => 'android', isNativePlatform: () => true,
+    Plugins: { AdMob: {
+      async initialize() {},
+      async requestConsentInfo() { throw new Error('Publisher misconfiguration: Failed to read publisher account configuration'); },
+      async prepareRewardVideoAd(o) { shown.push(o.adId); },
+      async showRewardVideoAd() { return { type: 'coins', amount: 1 }; }
+    } }
+  };
+  try {
+    const ads = createAds({ config: { testing: false, android: { interstitial: 'i', rewarded: 'r' } }, save: fresh() });
+    await ads.init();
+    assert.equal(ads.unavailable, false);
+    assert.match(ads.status, /^admob, consent: Publisher misconfiguration/);
+    assert.equal(await ads.rewarded(), true);
+    assert.deepEqual(shown, ['r']);
+  } finally { globalThis.Capacitor = prev; }
+});
+
+test('ads.status: demo in the browser, reason on a device', async () => {
+  assert.equal(createAds({ config: {}, save: fresh(), native: false }).status, 'demo');
+  const prev = globalThis.Capacitor;
+  globalThis.Capacitor = { getPlatform: () => 'android', isNativePlatform: () => true, Plugins: {} };
+  try {
+    const ads = createAds({ config: { android: { interstitial: 'i', rewarded: 'r' } }, save: fresh() });
+    await ads.init();
+    assert.equal(ads.status, 'unavailable: no AdMob plugin');
+  } finally { globalThis.Capacitor = prev; }
+});

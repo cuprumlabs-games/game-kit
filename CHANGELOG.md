@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2 (2026-12-23)
+- **Zgoda (UMP) nie wyłącza już reklam.** Do 1.8.1 błąd `requestConsentInfo` (np. brak komunikatu RODO w AdMob albo nieczytelna jeszcze konfiguracja konta) przerywał `init()`, a gra przechodziła na atrapę „Reklama · demo”, także na telefonach testerów. Teraz AdMob działa po `initialize()`, a błąd zgody jest tylko zapisywany.
+- **`ads.status`** to krótki stan reklam: `admob`, `admob, consent: …`, `unavailable: …` albo `demo`. Trafia do zgłoszenia błędu jako linia „Reklamy: …”, więc przyczynę widać bez logów z telefonu.
+
 ## 1.8.1 (2026-12-23)
 - **Okno Google Play z pytaniem o wiek już nie przy starcie.** `getAgeSignal()` domyślnie sprawdza po cichu (`prompt: false`). `createStore` pyta Play z oknem dopiero tuż przed pierwszym zakupem w sesji, gdy wiek jest nieznany (`requestAge`, domyślnie `getAgeSignal({ prompt: true })`), i najwyżej raz na sesję. W 1.8.0 okno przy starcie odtwarzało `MainActivity`, przez co w WebView brakowało wtyczki AdMob (`error:no_plugin` w smoke Hexpile) i w grze pokazywała się „Reklama · demo”.
 - **Na urządzeniu nigdy nie ma atrap.** Bez działającego AdMob (`createAds`) reklama pełnoekranowa jest pomijana, a `rewarded()` zwraca `false`, więc gracz nie dostaje nagrody za reklamę, której nie było. Inicjalizacja ponawia się przy następnej reklamie. Bez działającego RevenueCat (`createStore`: brak klucza, brak wtyczki, błąd startu) `buy()` zwraca `{ ok: false, unavailable: true }` i nie przyznaje monet ani „bez reklam” za darmo. Atrapy zostają tylko w przeglądarce (podgląd w panelu, `npm run dev`).

@@ -31,7 +31,8 @@ const MAIL_LABELS = {
     'bug.mailPlatform': 'Platforma',
     'bug.mailSystem': 'System',
     'bug.mailScreen': 'Ekran',
-    'bug.mailContext': 'Kontekst'
+    'bug.mailContext': 'Kontekst',
+    'bug.mailAds': 'Reklamy'
   },
   en: {
     'bug.mailSubject': 'Bug report',
@@ -43,7 +44,8 @@ const MAIL_LABELS = {
     'bug.mailPlatform': 'Platform',
     'bug.mailSystem': 'System',
     'bug.mailScreen': 'Screen',
-    'bug.mailContext': 'Context'
+    'bug.mailContext': 'Context',
+    'bug.mailAds': 'Ads'
   }
 };
 
@@ -117,6 +119,7 @@ export function buildBugReportMailto({
   platform,
   userAgent,
   screen,
+  adsStatus,
   t,
   maxUrlLength = MAX_MAILTO_LENGTH
 } = {}) {
@@ -155,7 +158,8 @@ export function buildBugReportMailto({
     `${tr('bug.mailPlatform')}: ${resolvedPlatform}`,
     resolvedUA ? `${tr('bug.mailSystem')}: ${resolvedUA}` : null,
     resolvedScreen ? `${tr('bug.mailScreen')}: ${resolvedScreen}` : null,
-    resolvedContext ? `${tr('bug.mailContext')}: ${resolvedContext}` : null
+    resolvedContext ? `${tr('bug.mailContext')}: ${resolvedContext}` : null,
+    adsStatus ? `${tr('bug.mailAds')}: ${String(adsStatus).slice(0, 120)}` : null
   ].filter(Boolean);
 
   const cleanDesc = String(description || '').trim();
@@ -620,6 +624,7 @@ export function createUI({
               description: descInput.value,
               device: deviceInput.value,
               lang: i18n.lang,
+              adsStatus: ads?.status,
               t
             });
             openMailto(url);
