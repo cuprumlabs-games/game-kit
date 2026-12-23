@@ -5,7 +5,10 @@
     "name": { "pl": "Snapblok", "en": "Snapblok" },
     "desc": {
       "pl": "Układanka klockowa bez presji czasu",
-      "en": "Relaxing block-fitting puzzle"
+      "en": "Relaxing block-fitting puzzle",
+      "de": "Entspanntes Blockpuzzle ohne Zeitdruck",
+      "es": "Puzle de bloques sin prisas",
+      "pt": "Quebra-cabeça de blocos sem pressa"
     },
     "accent": "#ffd23f",
     "icon": "🧱",
@@ -17,7 +20,10 @@
     "name": { "pl": "Hexpile", "en": "Hexpile" },
     "desc": {
       "pl": "Układaj i łącz sześciokątne stosy",
-      "en": "Stack and merge colorful hex tiles"
+      "en": "Stack and merge colorful hex tiles",
+      "de": "Staple und verbinde bunte Hex-Steine",
+      "es": "Apila y combina fichas hexagonales",
+      "pt": "Empilhe e junte peças hexagonais"
     },
     "accent": "#a855f7",
     "icon": "🔷",
@@ -29,7 +35,10 @@
     "name": { "pl": "Pourly", "en": "Pourly" },
     "desc": {
       "pl": "Przelewaj kolory do pasujących fiolek",
-      "en": "Sort colorful liquids into tubes"
+      "en": "Sort colorful liquids into tubes",
+      "de": "Sortiere bunte Farben in Röhrchen",
+      "es": "Ordena líquidos de colores en tubos",
+      "pt": "Separe líquidos coloridos nos tubos"
     },
     "accent": "#22c7ee",
     "icon": "🧪",
@@ -41,7 +50,10 @@
     "name": { "pl": "Tilelink", "en": "Tilelink" },
     "desc": {
       "pl": "Łącz pasujące kafelki na planszy",
-      "en": "Connect matching tiles on the board"
+      "en": "Connect matching tiles on the board",
+      "de": "Verbinde passende Steine auf dem Brett",
+      "es": "Une las fichas iguales del tablero",
+      "pt": "Ligue as peças iguais no tabuleiro"
     },
     "accent": "#3ddc84",
     "icon": "🔗",
@@ -53,7 +65,10 @@
     "name": { "pl": "Arrowway", "en": "Arrowway" },
     "desc": {
       "pl": "Wypuszczaj strzałki z planszy",
-      "en": "Tap arrows to clear the board"
+      "en": "Tap arrows to clear the board",
+      "de": "Tippe auf Pfeile und räume das Brett",
+      "es": "Toca las flechas y despeja el tablero",
+      "pt": "Toque nas setas e limpe o tabuleiro"
     },
     "accent": "#ff6b6b",
     "icon": "➡️",
@@ -65,7 +80,10 @@
     "name": { "pl": "Plopfall", "en": "Plopfall" },
     "desc": {
       "pl": "Upuszczaj i łącz kulki w większe",
-      "en": "Drop and merge balls into bigger ones"
+      "en": "Drop and merge balls into bigger ones",
+      "de": "Lass Kugeln fallen und verschmelze sie",
+      "es": "Suelta bolas y fusiónalas",
+      "pt": "Solte bolinhas e junte em maiores"
     },
     "accent": "#ff9f1c",
     "icon": "🫧",
@@ -77,7 +95,10 @@
     "name": { "pl": "Słowiak", "en": "Wordrift" },
     "desc": {
       "pl": "Układaj słowa z liter na planszy",
-      "en": "Build words from letters on the grid"
+      "en": "Build words from letters on the grid",
+      "de": "Bilde Wörter aus Buchstaben im Raster",
+      "es": "Forma palabras con letras del tablero",
+      "pt": "Forme palavras com as letras da grade"
     },
     "accent": "#4cc9f0",
     "icon": "🔤",
@@ -89,7 +110,10 @@
     "name": { "pl": "Pixgrid", "en": "Pixgrid" },
     "desc": {
       "pl": "Odkrywaj obrazki w łamigłówce",
-      "en": "Reveal pixel art with logic clues"
+      "en": "Reveal pixel art with logic clues",
+      "de": "Enthülle Pixelbilder mit Logik",
+      "es": "Descubre dibujos pixelados con lógica",
+      "pt": "Revele desenhos em pixel com lógica"
     },
     "accent": "#f72585",
     "icon": "🎨",
@@ -101,7 +125,10 @@
     "name": { "pl": "Miedziak", "en": "Miedziak" },
     "desc": {
       "pl": "Zbuduj własne imperium miedzi",
-      "en": "Build your copper mining empire"
+      "en": "Build your copper mining empire",
+      "de": "Bau dein eigenes Kupfer-Imperium auf",
+      "es": "Construye tu imperio minero de cobre",
+      "pt": "Construa seu império do cobre"
     },
     "accent": "#e07a3f",
     "icon": "⛏️",
@@ -113,7 +140,10 @@
     "name": { "pl": "Screwtopia", "en": "Screwtopia" },
     "desc": {
       "pl": "Odkręcaj śrubki w sprytnej układance",
-      "en": "Unscrew bolts in a clever puzzle"
+      "en": "Unscrew bolts in a clever puzzle",
+      "de": "Schrauben lösen im cleveren Puzzle",
+      "es": "Quita tornillos en un puzle ingenioso",
+      "pt": "Tire parafusos num quebra-cabeça"
     },
     "accent": "#60a5fa",
     "icon": "🔩",
@@ -122,10 +152,13 @@
   {
     "id": "pasjans",
     "appId": "pl.cuprumlabs.pasjans",
-    "name": { "pl": "Pasjans", "en": "Solitaire" },
+    "name": { "pl": "Pasjans", "en": "Solitaire", "de": "Solitär", "es": "Solitario", "pt": "Paciência" },
     "desc": {
       "pl": "Klasyczny pasjans karciany",
-      "en": "Classic card solitaire"
+      "en": "Classic card solitaire",
+      "de": "Klassisches Solitär-Kartenspiel",
+      "es": "El clásico solitario de cartas",
+      "pt": "O clássico jogo de paciência"
     },
     "accent": "#34d399",
     "icon": "🃏",

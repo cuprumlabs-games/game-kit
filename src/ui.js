@@ -10,6 +10,8 @@
  */
 
 import { createUpdater } from './update.js';
+import { KIT_STRINGS } from './strings.js';
+import { matchLang, KIT_LANGS } from './i18n.js';
 import { createCrossPromo, openStoreUrl, buildStoreUrls } from './crosspromo.js';
 import { createCoachMark, showTutorial } from './tutorial.js';
 
@@ -20,34 +22,8 @@ export const MAX_MAILTO_LENGTH = 1800;
 
 const SENSITIVE_CONTEXT_KEY = /^(save|storage|localStorage|purchases|coins|lastDaily|lastInterstitial|noAds|themes|adId|advertisingId|gaid|idfa|token|email|phone|userId|customerInfo|password|secret)$/i;
 
-const MAIL_LABELS = {
-  pl: {
-    'bug.mailSubject': 'Zgłoszenie błędu',
-    'bug.mailDesc': 'Opis',
-    'bug.mailDevice': 'Urządzenie',
-    'bug.mailGame': 'Gra',
-    'bug.mailVersion': 'Wersja',
-    'bug.mailLang': 'Język',
-    'bug.mailPlatform': 'Platforma',
-    'bug.mailSystem': 'System',
-    'bug.mailScreen': 'Ekran',
-    'bug.mailContext': 'Kontekst',
-    'bug.mailAds': 'Reklamy'
-  },
-  en: {
-    'bug.mailSubject': 'Bug report',
-    'bug.mailDesc': 'Description',
-    'bug.mailDevice': 'Device',
-    'bug.mailGame': 'Game',
-    'bug.mailVersion': 'Version',
-    'bug.mailLang': 'Language',
-    'bug.mailPlatform': 'Platform',
-    'bug.mailSystem': 'System',
-    'bug.mailScreen': 'Screen',
-    'bug.mailContext': 'Context',
-    'bug.mailAds': 'Ads'
-  }
-};
+/** Mail labels fall back to the kit dictionary of the report language (pl, en, de, es, pt). */
+const MAIL_LABELS = KIT_STRINGS;
 
 /** Shortens navigator.userAgent to OS and device model without browser bloat. */
 export function shortenUserAgent(ua) {
@@ -125,7 +101,7 @@ export function buildBugReportMailto({
 } = {}) {
   const email = String(supportEmail || DEFAULT_SUPPORT_EMAIL).trim();
   const resolvedLang = String(lang || globalThis.document?.documentElement?.lang || globalThis.navigator?.language || 'en').trim();
-  const fallbackDict = resolvedLang.toLowerCase().startsWith('pl') ? MAIL_LABELS.pl : MAIL_LABELS.en;
+  const fallbackDict = MAIL_LABELS[matchLang(resolvedLang, KIT_LANGS, 'en')];
   const tr = (key) => {
     if (t) {
       const val = t(key);
@@ -624,7 +600,7 @@ export function createUI({
               description: descInput.value,
               device: deviceInput.value,
               lang: i18n.lang,
-              adsStatus: ads?.status,
+              adsStatus: ads?.status ?? globalThis.__clAds?.status,
               t
             });
             openMailto(url);

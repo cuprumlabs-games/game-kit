@@ -8,6 +8,32 @@
 - **`tools/android-smoke.sh`**: wspólny skrypt na bazie Hexpile i Pourly. Sprawdza crash, ANR, okno błędu i wiersz `CL_SMOKE`, czeka na stabilne Google Play Services, ponawia start przy `dying proc com.google.android.gms` i ignoruje ANR innych aplikacji. Testy na przykładowych logach z podstawionym `adb`.
 - **`ci/release-smoke.yml`**: gotowy workflow (`workflow_dispatch` + tagi `v*`, 75 min, zwolnienie dysku, ponowienie bootu emulatora). Wdrożenie w grach opisuje README („Test reklam na emulatorze”). Wersja 1.10.0, bo 1.9.0 i 1.9.1 są zajęte przez otwarte PR-y #28 i #27.
 
+## 1.9.3 (2026-12-23)
+- **Stan reklam w telemetrii.** `createAds({ telemetry })` (opcjonalnie, obiekt z `game-kit/telemetry`): po każdym `init()` wysyła zdarzenie `ads_state` z `{ status }` (= `ads.status`: `admob`, `admob, consent: …`, `unavailable: …`, `demo`). Pierwszy stan w sesji i potem tylko zmiany (np. ponowny init zadziałał), maks. 5 zdarzeń na sesję. Ponowne próby z tym samym wynikiem nic nie wysyłają. Bez danych osobowych. Błąd telemetrii nie wpływa na reklamy.
+- **Alert na Telegram, gdy reklamy w sklepie nie działają** (`tools/n8n-telemetry.json`): przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja, tylko z buildów natywnych (`platform` ≠ `web`), więc uruchomienie w przeglądarce nie zajmuje alertu i nie wycisza prawdziwego problemu ze sklepu. Deduplikacja w nowej tabeli `cl_seen_alerts (game, version, kind)` w `tools/telemetry.sql` (migracja: ponowne uruchomienie pliku, wszystko `IF NOT EXISTS`).
+- **`cl-telemetry-stats`**: nowe pole `ads_state_7d` na grę: stany reklam z 7 dni według wersji (`version`, `status`, `events`, `sessions`, `last_seen`); wersje od najświeższej (wg ostatniego zdarzenia), nie alfabetycznie.
+- Gry: telemetria jest nadal wyłączona (`TELEMETRY_APPROVED = false`), więc nic się jeszcze nie wysyła. Po włączeniu wystarczy przekazać `telemetry` do `createAds`.
+
+## 1.9.2 (2026-12-23)
+- **Telemetria bez trwałego identyfikatora (wariant A, zgłoszenie #26).** `createTelemetry` wysyła `session`, czyli losowy UUID sesji: tylko w pamięci, nowy przy każdym uruchomieniu. Nie ma już `cl.telemetry.install` w `localStorage` ani pola `install` w ładunku. `telemetry.install` zastąpiło `telemetry.session`.
+- **Kolejka tylko w pamięci.** Zdarzenia niewysłane do zamknięcia gry przepadają (bez przenoszenia do kolejnej sesji). Przy starcie (także z `enabled: false`) usuwane są `cl.telemetry.install` i `cl.telemetry.<gra>.queue` ze starszych buildów. W `localStorage` zostaje tylko dzienny licznik `{ day, count }`. Nowy eksport `LEGACY_INSTALL_KEY`.
+- **Backend** (`tools/telemetry.sql`, `tools/n8n-telemetry.json`): kolumna `session` (migracja `ADD COLUMN IF NOT EXISTS`, plik idempotentny), indeksy `idx_cl_events_game_session`, `idx_cl_events_ts`, `idx_cl_seen_errors_first_seen`. Webhook waliduje `session` i przejściowo przyjmuje `install` od starszych buildów. **Retencja 90 dni**: gałąź „Daily Retention” (Schedule Trigger codziennie o 3:00) usuwa stare `cl_events` i `cl_seen_errors`. Workflow nie zapisuje danych wykonań (w nich byłyby nagłówki z IP).
+- **`cl-telemetry-stats` liczy sesje zamiast instalacji**: `dau_7d[].sessions` (było `active_installs`), `level_complete[].sessions` i `top_errors[].sessions` (było `installs`).
+- README: opis danych do polityki prywatności i formularza „Bezpieczeństwo danych” w Google Play.
+- Gry: podbić zależność, uruchomić ponownie `tools/telemetry.sql`, zaimportować workflow na nowo i włączyć go (harmonogram retencji). Kod gier się nie zmienia, chyba że czyta `telemetry.install`.
+
+## 1.9.1 (2026-12-23)
+- Linia „Reklamy: …” w zgłoszeniu błędu działa także wtedy, gdy gra opakowuje `createAds` własnym obiektem bez gettera `status` (Miedziak, Hexpile, Pourly i inne). `createAds` zostawia odwołanie w `globalThis.__clAds`.
+
+## 1.9.0 (2026-12-23)
+- **Niemiecki (`de`), hiszpański (`es`) i portugalski brazylijski (`pt`)** we wszystkich tekstach game-kit (`KIT_STRINGS`): sklep, ustawienia, zgłoszenie błędu, ocena, „Inne gry”, blokada zakupów, aktualizacja, prywatność, samouczek. Nieformalnie (du / tú / você). Krótsze etykiety tam, gdzie przycisk jest wąski, np. „Optionen” zamiast „Einstellungen”, „Ajustes” w ES/PT, „Gesperrt” / „Bloqueado” przy zablokowanych zakupach.
+- `LANG_LABELS.pt` to teraz „Português (Brasil)”.
+- `detect()` dopasowuje główny podtag i sprawdza całe `navigator.languages`: `pt-BR`/`pt-PT` → `pt`, `es-*` → `es`, `de-*` → `de`. Nowe `matchLang()` i `KIT_LANGS` w `game-kit/i18n`. Liczby w `pt` formatowane jak `pt-BR`.
+- Etykiety w mailu ze zgłoszeniem błędu, opisy w crosspromo i domyślne „Pomiń” w samouczku biorą język z tego samego dopasowania, więc działają też w DE/ES/PT. Do `KIT_STRINGS` doszło brakujące `bug.mailAds` (PL/EN/DE/ES/PT).
+- `src/games.json`: krótkie opisy gier w `de`, `es`, `pt`; Pasjans ma nazwy „Solitär”, „Solitario”, „Paciência”.
+- Testy `tests/i18n.test.js`: komplet kluczy i zmiennych `{n}` we wszystkich językach, długość etykiet przycisków, `detect()`, mail, crosspromo.
+- Gry: podbić zależność i dodać własne słowniki `de`, `es`, `pt` (osobne zadania w repozytoriach gier). Gra bez tych słowników dalej pokazuje tylko swoje języki.
+
 ## 1.8.2 (2026-12-23)
 - **Zgoda (UMP) nie wyłącza już reklam.** Do 1.8.1 błąd `requestConsentInfo` (np. brak komunikatu RODO w AdMob albo nieczytelna jeszcze konfiguracja konta) przerywał `init()`, a gra przechodziła na atrapę „Reklama · demo”, także na telefonach testerów. Teraz AdMob działa po `initialize()`, a błąd zgody jest tylko zapisywany.
 - **`ads.status`** to krótki stan reklam: `admob`, `admob, consent: …`, `unavailable: …` albo `demo`. Trafia do zgłoszenia błędu jako linia „Reklamy: …”, więc przyczynę widać bez logów z telefonu.

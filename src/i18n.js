@@ -9,7 +9,25 @@
 
 import { KIT_STRINGS } from './strings.js';
 
-export const LANG_LABELS = { pl: 'Polski', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pt: 'Português', tr: 'Türkçe' };
+export const LANG_LABELS = { pl: 'Polski', en: 'English', de: 'Deutsch', es: 'Español', fr: 'Français', it: 'Italiano', pt: 'Português (Brasil)', tr: 'Türkçe' };
+
+/** Kit languages with full KIT_STRINGS. `pt` is Brazilian Portuguese. */
+export const KIT_LANGS = Object.keys(KIT_STRINGS);
+
+const NUMBER_LOCALES = { pl: 'pl-PL', pt: 'pt-BR' };
+
+/**
+ * Maps a BCP 47 tag (or a list, e.g. navigator.languages) to one of `codes` by its
+ * primary subtag: 'pt-BR' and 'pt-PT' → 'pt', 'es-MX' / 'es-419' → 'es', 'de_AT' → 'de'.
+ * The first tag that matches wins; otherwise `fallback`.
+ */
+export function matchLang(tags, codes, fallback) {
+  for (const tag of [].concat(tags ?? [])) {
+    const primary = String(tag || '').trim().toLowerCase().split(/[-_]/)[0];
+    if (primary && codes.includes(primary)) return primary;
+  }
+  return fallback;
+}
 
 export function createI18n({ dicts, fallback = 'en' }) {
   const merged = {};
@@ -28,14 +46,15 @@ export function createI18n({ dicts, fallback = 'en' }) {
       if (globalThis.document) document.documentElement.lang = code;
     },
     detect() {
-      const n = (globalThis.navigator?.language || fallback).toLowerCase();
-      return langs.find((l) => n.startsWith(l.code))?.code || fallback;
+      const nav = globalThis.navigator;
+      const tags = nav?.languages?.length ? nav.languages : [nav?.language];
+      return matchLang(tags, langs.map((l) => l.code), fallback);
     },
     t(key, vars = {}) {
       const s = current[key] ?? merged[fallback][key] ?? key;
       return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
     },
     /** Locale-aware number formatting (1 234 / 1,234). */
-    fmt(n) { return Number(n).toLocaleString(code === 'pl' ? 'pl-PL' : code); }
+    fmt(n) { return Number(n).toLocaleString(NUMBER_LOCALES[code] || code); }
   };
 }
