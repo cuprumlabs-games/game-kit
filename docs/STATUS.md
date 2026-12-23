@@ -8,6 +8,21 @@
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
 - [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
+- [x] 1.9.1 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
+
+## #24 Stan reklam w telemetrii i alert, gdy reklamy w sklepie nie działają — [x] zrobione (1.9.1, 2026-12-23)
+
+Zrobione:
+- `createAds({ telemetry })`: po każdym `init()` zdarzenie `ads_state` `{ status }` (= `ads.status`), pierwszy stan w sesji i potem tylko zmiany, maks. 5 na sesję. Błąd albo wyłączona telemetria nie psują reklam.
+- `tools/n8n-telemetry.json`: gałąź `IF Ads Not Working` → `Insert New Ads Alert` (`cl_seen_alerts`, `ON CONFLICT DO NOTHING`) → `Telegram Ads Alert` przy pierwszym `unavailable…`/`demo` dla gry + wersji. Statystyki: `ads_state_7d` na grę i wersję.
+- `tools/telemetry.sql`: tabela `cl_seen_alerts` i indeks `idx_cl_events_ads_state` (`IF NOT EXISTS`, plik można uruchomić na istniejącej bazie).
+- Testy: `tests/adsTelemetry.test.js` (wysyłka, brak duplikatów, limit, wyłączona telemetria), `tests/n8nWorkflow.test.js` (spójność workflow, flaga alertu w węźle Code, zapytanie statystyk). README i CHANGELOG.
+- Wersja **1.9.1**: 1.9.0 zostawione dla zadania z językami (w chwili pracy `main` = 1.8.2). Przed scaleniem sprawdzić, czy numer nadal jest wolny.
+
+Zostało:
+- Zapytań SQL nie uruchomiono na prawdziwym Postgresie (brak bazy w środowisku). Po wdrożeniu: uruchomić `tools/telemetry.sql`, zaimportować workflow na nowo, wysłać próbne `ads_state` `demo` i sprawdzić alert oraz `cl-telemetry-stats`.
+- W grach: po zatwierdzeniu telemetrii (`TELEMETRY_APPROVED = true`) przekazać `telemetry` do `createAds`.
+- Uwaga: przejściowe `unavailable` przy starcie (np. wtyczka gotowa dopiero później) też da jeden alert na wersję.
 
 ## #18 Play Age Signals (Brazylia, ECA Digital): moduł wieku i blokada zakupów dla nieletnich — [x] zrobione (1.8.0, 2026-12-23)
 

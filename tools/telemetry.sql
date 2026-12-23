@@ -34,3 +34,20 @@ CREATE TABLE IF NOT EXISTS cl_seen_errors (
   line INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (game, error_hash)
 );
+
+-- 1.9.1: deduplikacja innych alertów Telegram: jeden alert na (game, version, kind),
+-- np. kind = 'ads_state' przy pierwszym stanie reklam "unavailable…" albo "demo" w danej wersji gry.
+-- Migracja istniejącej bazy: wystarczy ponownie uruchomić ten plik (wszystko jest IF NOT EXISTS).
+CREATE TABLE IF NOT EXISTS cl_seen_alerts (
+  game TEXT NOT NULL,
+  version TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  first_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  detail TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (game, version, kind)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cl_events_ads_state
+  ON cl_events (game, ts DESC)
+  WHERE name = 'ads_state';

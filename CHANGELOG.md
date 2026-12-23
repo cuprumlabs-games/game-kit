@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1 (2026-12-23)
+- **Stan reklam w telemetrii.** `createAds({ telemetry })` (opcjonalnie, obiekt z `game-kit/telemetry`): po każdym `init()` wysyła zdarzenie `ads_state` z `{ status }` (= `ads.status`: `admob`, `admob, consent: …`, `unavailable: …`, `demo`). Pierwszy stan w sesji i potem tylko zmiany (np. ponowny init zadziałał), maks. 5 zdarzeń na sesję. Ponowne próby z tym samym wynikiem nic nie wysyłają. Bez danych osobowych. Błąd telemetrii nie wpływa na reklamy.
+- **Alert na Telegram, gdy reklamy w sklepie nie działają** (`tools/n8n-telemetry.json`): przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja. Deduplikacja w nowej tabeli `cl_seen_alerts (game, version, kind)` w `tools/telemetry.sql` (migracja: ponowne uruchomienie pliku, wszystko `IF NOT EXISTS`).
+- **`cl-telemetry-stats`**: nowe pole `ads_state_7d` na grę: stany reklam z 7 dni według wersji (`version`, `status`, `events`, `installs`, `last_seen`).
+- Gry: telemetria jest nadal wyłączona (`TELEMETRY_APPROVED = false`), więc nic się jeszcze nie wysyła. Po włączeniu wystarczy przekazać `telemetry` do `createAds`.
+
 ## 1.8.2 (2026-12-23)
 - **Zgoda (UMP) nie wyłącza już reklam.** Do 1.8.1 błąd `requestConsentInfo` (np. brak komunikatu RODO w AdMob albo nieczytelna jeszcze konfiguracja konta) przerywał `init()`, a gra przechodziła na atrapę „Reklama · demo”, także na telefonach testerów. Teraz AdMob działa po `initialize()`, a błąd zgody jest tylko zapisywany.
 - **`ads.status`** to krótki stan reklam: `admob`, `admob, consent: …`, `unavailable: …` albo `demo`. Trafia do zgłoszenia błędu jako linia „Reklamy: …”, więc przyczynę widać bez logów z telefonu.

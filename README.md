@@ -6,7 +6,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 |---|---|---|
 | save | `game-kit/save` | `createSave({ key, defaults })`: profil w localStorage, monety, dzienny prezent |
 | i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
-| ads | `game-kit/ads` | `createAds({ config, save, t })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce |
+| ads | `game-kit/ads` | `createAds({ config, save, t, telemetry? })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce, stan reklam w telemetrii |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
 | age | `game-kit/age` | `getAgeSignal()`: Play Age Signals (Brazylia/ECA Digital i inne kraje): przedział wieku z Google Play, blokada zakupów i reklamy niespersonalizowane dla nieletnich ([docs/AGE-SIGNALS.md](docs/AGE-SIGNALS.md)) |
@@ -256,7 +256,14 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
 - **Błędy JS**: automatycznie wysyłane jako `error` (`msg`, `stack` max 2 KB, `src`, `line`, `hash`), deduplikowane w obrębie sesji po hashu `msg+src+line`.
 - **Limity i kolejka**: maks. 8 pól w `props` (wyłącznie skończone liczby i krótkie napisy do 128 znaków), kolejka offline w `localStorage` (maks. 200 zdarzeń), paczki po maks. 50 zdarzeń, maks. 500 zdarzeń dziennie na instalację.
 - **Wysyłka**: co 30 s oraz przy `visibilitychange=hidden` (`navigator.sendBeacon` z fallbackiem na `fetch(..., { keepalive: true })`).
-- **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`).
+- **Stan reklam (`ads_state`, od 1.9.1)**: przekaż ten sam obiekt do `createAds`, a po każdym `ads.init()` (także ponownym, przed reklamą) pójdzie zdarzenie `ads_state` z `{ status }` = `ads.status` (`admob`, `admob, consent: …`, `unavailable: …`, `demo`). Wysyłane najwyżej raz na sesję i ponownie tylko przy zmianie stanu (np. ponowny init zadziałał), maks. 5 razy na sesję. Bez danych osobowych. `telemetry` jest opcjonalne; wyłączona telemetria (`enabled: false` / pusty endpoint, np. `TELEMETRY_APPROVED = false`) nic nie wysyła.
+  ```js
+  const telemetry = createTelemetry({ game: 'mojagra', version: GAME_VERSION, endpoint: TELEMETRY_ENDPOINT, enabled: TELEMETRY_APPROVED });
+  const ads = createAds({ config: ADS, save, t: i18n.t, telemetry });
+  await ads.init(); // → ads_state { status: 'admob' }
+  ```
+  Workflow n8n wysyła na Telegram alert „📵 Reklamy nie działają” przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja (deduplikacja w tabeli `cl_seen_alerts`). Webhook `cl-telemetry-stats` zwraca dla każdej gry `ads_state_7d`: stany z ostatnich 7 dni według wersji (`version`, `status`, `events`, `installs`, `last_seen`).
+- **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`). Przy aktualizacji istniejącej bazy uruchom ponownie `tools/telemetry.sql` (same `CREATE … IF NOT EXISTS`, dochodzi tabela `cl_seen_alerts`) i zaimportuj workflow na nowo.
 
 ## „Inne gry Cuprum Labs” (`game-kit/crosspromo`)
 
@@ -350,6 +357,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.8.2`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.1`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.
