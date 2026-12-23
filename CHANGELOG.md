@@ -2,9 +2,18 @@
 
 ## 1.9.1 (2026-12-23)
 - **Stan reklam w telemetrii.** `createAds({ telemetry })` (opcjonalnie, obiekt z `game-kit/telemetry`): po każdym `init()` wysyła zdarzenie `ads_state` z `{ status }` (= `ads.status`: `admob`, `admob, consent: …`, `unavailable: …`, `demo`). Pierwszy stan w sesji i potem tylko zmiany (np. ponowny init zadziałał), maks. 5 zdarzeń na sesję. Ponowne próby z tym samym wynikiem nic nie wysyłają. Bez danych osobowych. Błąd telemetrii nie wpływa na reklamy.
-- **Alert na Telegram, gdy reklamy w sklepie nie działają** (`tools/n8n-telemetry.json`): przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja. Deduplikacja w nowej tabeli `cl_seen_alerts (game, version, kind)` w `tools/telemetry.sql` (migracja: ponowne uruchomienie pliku, wszystko `IF NOT EXISTS`).
-- **`cl-telemetry-stats`**: nowe pole `ads_state_7d` na grę: stany reklam z 7 dni według wersji (`version`, `status`, `events`, `installs`, `last_seen`).
+- **Alert na Telegram, gdy reklamy w sklepie nie działają** (`tools/n8n-telemetry.json`): przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja, tylko z buildów natywnych (`platform` ≠ `web`), więc uruchomienie w przeglądarce nie zajmuje alertu i nie wycisza prawdziwego problemu ze sklepu. Deduplikacja w nowej tabeli `cl_seen_alerts (game, version, kind)` w `tools/telemetry.sql` (migracja: ponowne uruchomienie pliku, wszystko `IF NOT EXISTS`).
+- **`cl-telemetry-stats`**: nowe pole `ads_state_7d` na grę: stany reklam z 7 dni według wersji (`version`, `status`, `events`, `installs`, `last_seen`); wersje od najświeższej (wg ostatniego zdarzenia), nie alfabetycznie.
 - Gry: telemetria jest nadal wyłączona (`TELEMETRY_APPROVED = false`), więc nic się jeszcze nie wysyła. Po włączeniu wystarczy przekazać `telemetry` do `createAds`.
+
+## 1.9.0 (2026-12-23)
+- **Niemiecki (`de`), hiszpański (`es`) i portugalski brazylijski (`pt`)** we wszystkich tekstach game-kit (`KIT_STRINGS`): sklep, ustawienia, zgłoszenie błędu, ocena, „Inne gry”, blokada zakupów, aktualizacja, prywatność, samouczek. Nieformalnie (du / tú / você). Krótsze etykiety tam, gdzie przycisk jest wąski, np. „Optionen” zamiast „Einstellungen”, „Ajustes” w ES/PT, „Gesperrt” / „Bloqueado” przy zablokowanych zakupach.
+- `LANG_LABELS.pt` to teraz „Português (Brasil)”.
+- `detect()` dopasowuje główny podtag i sprawdza całe `navigator.languages`: `pt-BR`/`pt-PT` → `pt`, `es-*` → `es`, `de-*` → `de`. Nowe `matchLang()` i `KIT_LANGS` w `game-kit/i18n`. Liczby w `pt` formatowane jak `pt-BR`.
+- Etykiety w mailu ze zgłoszeniem błędu, opisy w crosspromo i domyślne „Pomiń” w samouczku biorą język z tego samego dopasowania, więc działają też w DE/ES/PT. Do `KIT_STRINGS` doszło brakujące `bug.mailAds` (PL/EN/DE/ES/PT).
+- `src/games.json`: krótkie opisy gier w `de`, `es`, `pt`; Pasjans ma nazwy „Solitär”, „Solitario”, „Paciência”.
+- Testy `tests/i18n.test.js`: komplet kluczy i zmiennych `{n}` we wszystkich językach, długość etykiet przycisków, `detect()`, mail, crosspromo.
+- Gry: podbić zależność i dodać własne słowniki `de`, `es`, `pt` (osobne zadania w repozytoriach gier). Gra bez tych słowników dalej pokazuje tylko swoje języki.
 
 ## 1.8.2 (2026-12-23)
 - **Zgoda (UMP) nie wyłącza już reklam.** Do 1.8.1 błąd `requestConsentInfo` (np. brak komunikatu RODO w AdMob albo nieczytelna jeszcze konfiguracja konta) przerywał `init()`, a gra przechodziła na atrapę „Reklama · demo”, także na telefonach testerów. Teraz AdMob działa po `initialize()`, a błąd zgody jest tylko zapisywany.

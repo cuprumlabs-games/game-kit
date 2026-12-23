@@ -39,6 +39,21 @@ test('ads_state alert: flagged in Validate & Flatten, deduplicated per game+vers
   assert.equal(rows[0].adsStatus, 'unavailable: no AdMob plugin');
   assert.ok(rows.every((r) => r._valid));
 
+  // web build: 'demo' is intentional there and must not take the cl_seen_alerts slot for this version
+  const web = run({
+    ...base,
+    platform: 'web',
+    events: [
+      { t: 1, name: 'ads_state', props: { status: 'demo' } },
+      { t: 2, name: 'ads_state', props: { status: 'unavailable: no AdMob plugin' } }
+    ]
+  }).map((r) => r.json);
+  assert.deepEqual(web.map((r) => r.isAdsAlert), [false, false]);
+  const noPlatform = run({ game: 'hexpile', version: '1.2.0', install: 'u1', events: [{ t: 1, name: 'ads_state', props: { status: 'demo' } }] });
+  assert.equal(noPlatform[0].json.isAdsAlert, false);
+  const ios = run({ ...base, platform: 'ios', events: [{ t: 1, name: 'ads_state', props: { status: 'demo' } }] });
+  assert.equal(ios[0].json.isAdsAlert, true);
+
   const c = wf.connections;
   assert.ok(c['Valid Payload?'].main[0].some((x) => x.node === 'IF Ads Not Working'));
   assert.equal(c['IF Ads Not Working'].main[0][0].node, 'Insert New Ads Alert');
@@ -47,6 +62,8 @@ test('ads_state alert: flagged in Validate & Flatten, deduplicated per game+vers
   assert.match(q, /INSERT INTO cl_seen_alerts/);
   assert.match(q, /ON CONFLICT \(game, version, kind\) DO NOTHING/);
   assert.match(q, /RETURNING/);
+  // empty RETURNING (duplicate) must not trigger the Telegram node
+  assert.equal(node('Insert New Ads Alert').alwaysOutputData, false);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS cl_seen_alerts/);
   assert.match(sql, /PRIMARY KEY \(game, version, kind\)/);
 });
@@ -57,4 +74,8 @@ test('stats webhook includes a 7-day ads_state summary per game and version', ()
   assert.match(q, /INTERVAL '7 days'/);
   assert.match(q, /GROUP BY game, version/);
   assert.match(q, /'ads_state_7d'/);
+  // newest version first by last event time, not by TEXT order ('1.9.1' > '1.10.0')
+  assert.match(q, /MAX\(MAX\(ts\)\) OVER \(PARTITION BY game, version\) AS version_last_seen/);
+  assert.match(q, /ORDER BY version_last_seen DESC/);
+  assert.doesNotMatch(q, /OVER \([^)]*ORDER BY MAX\(MAX/);
 });

@@ -8,6 +8,7 @@
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
 - [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
+- [x] 1.9.0 – języki niemiecki, hiszpański i portugalski (Brazylia) (zgłoszenie #23)
 - [x] 1.9.1 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
 
 ## #24 Stan reklam w telemetrii i alert, gdy reklamy w sklepie nie działają — [x] zrobione (1.9.1, 2026-12-23)
@@ -19,10 +20,29 @@ Zrobione:
 - Testy: `tests/adsTelemetry.test.js` (wysyłka, brak duplikatów, limit, wyłączona telemetria), `tests/n8nWorkflow.test.js` (spójność workflow, flaga alertu w węźle Code, zapytanie statystyk). README i CHANGELOG.
 - Wersja **1.9.1**: 1.9.0 zostawione dla zadania z językami (w chwili pracy `main` = 1.8.2). Przed scaleniem sprawdzić, czy numer nadal jest wolny.
 
+### 2026-12-23: poprawki po przeglądzie (PR #27)
+- Scalony `main` (1.9.0, języki). Wersja zostaje **1.9.1** (1.9.2 zajmuje PR #29, telemetria wariant A).
+- Alert reklam tylko z buildów natywnych: `isAdsAlert` wymaga `platform !== 'web'`, więc `demo` z przeglądarki nie zajmuje wpisu w `cl_seen_alerts` i nie wycisza późniejszego alertu z Androida. Test: `web`/brak platformy + `demo` → brak alertu, `ios` → alert.
+- `Insert New Ads Alert` ma jawne `alwaysOutputData: false` (duplikat nie uruchomi Telegrama).
+- `ads_state_7d`: wersje sortowane po ostatnim zdarzeniu wersji (`version_last_seen`), nie po tekście (`'1.9.1'` > `'1.10.0'`). Dwa poziomy podzapytań, bo Postgres nie pozwala zagnieżdżać funkcji okna.
+- Sprawdzone na PGlite (Postgres w WASM): `telemetry.sql` uruchomiony dwa razy, `Query Stats` zwraca 1.10.0 przed 1.9.1 i pomija dane starsze niż 7 dni, `Insert New Ads Alert` zwraca wiersz tylko za pierwszym razem.
+
 Zostało:
-- Zapytań SQL nie uruchomiono na prawdziwym Postgresie (brak bazy w środowisku). Po wdrożeniu: uruchomić `tools/telemetry.sql`, zaimportować workflow na nowo, wysłać próbne `ads_state` `demo` i sprawdzić alert oraz `cl-telemetry-stats`.
+- Na prawdziwym serwerze: uruchomić `tools/telemetry.sql`, zaimportować workflow na nowo, wysłać próbne `ads_state` `demo` i sprawdzić alert oraz `cl-telemetry-stats`.
 - W grach: po zatwierdzeniu telemetrii (`TELEMETRY_APPROVED = true`) przekazać `telemetry` do `createAds`.
+- Przy scalaniu z PR #29: objąć retencją 90 dni także `cl_seen_alerts` i przenieść `ads_state_7d` na liczenie sesji zamiast `install`.
 - Uwaga: przejściowe `unavailable` przy starcie (np. wtyczka gotowa dopiero później) też da jeden alert na wersję.
+
+## #23 Języki DE, ES, PT-BR — [x] zrobione (1.9.0, 2026-12-23)
+Zrobione:
+- `KIT_STRINGS` dla `de`, `es`, `pt` (wszystkie klucze z `en`, forma du / tú / você), dopisane brakujące `bug.mailAds` w PL/EN. Etykiety skrócone na wąskich przyciskach („Optionen”, „Ajustes”, „Repetir”, „Gesperrt”/„Bloqueado”, „Neustart”).
+- `LANG_LABELS.pt` = „Português (Brasil)”. `detect()` przez nowe `matchLang()` (główny podtag, całe `navigator.languages`): `pt-PT` → `pt`, `es-*` → `es`. Ten sam mechanizm w etykietach maila, crosspromo i domyślnym „Pomiń” samouczka.
+- `src/games.json`: opisy w DE/ES/PT (≤ 40 znaków), nazwy Pasjansa.
+- `tests/i18n.test.js`: komplet kluczy i `{zmiennych}`, długość etykiet przycisków (≤ 130% `en`), `detect()`, mail, crosspromo. `npm test`: 138 ok, 1 pominięty (kompilacja Javy bez JDK).
+
+Zostało (poza tym zadaniem):
+- Słowniki `de`, `es`, `pt` w każdej grze i podbicie game-kit do commita z 1.9.0.
+- Przejrzenie tłumaczeń przez osobę z natywnym językiem i sprawdzenie na telefonie, czy nic się nie zawija (szczególnie DE w sklepie: „Käufe wiederherstellen”).
 
 ## #18 Play Age Signals (Brazylia, ECA Digital): moduł wieku i blokada zakupów dla nieletnich — [x] zrobione (1.8.0, 2026-12-23)
 

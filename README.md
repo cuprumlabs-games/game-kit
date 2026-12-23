@@ -5,7 +5,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | Moduł | Import | Co daje |
 |---|---|---|
 | save | `game-kit/save` | `createSave({ key, defaults })`: profil w localStorage, monety, dzienny prezent |
-| i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
+| i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN/DE/ES/PT-BR + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
 | ads | `game-kit/ads` | `createAds({ config, save, t, telemetry? })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce, stan reklam w telemetrii |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
 | ui | `game-kit/ui` | `createUI(...)`: HUD z licznikiem, ekran startowy, pauza, koniec gry, sklep (motywy + produkty), ustawienia, zgłoszenie błędu, toasty, samouczek z podświetleniem (`createCoachMark`, `showTutorial`) |
@@ -59,6 +59,21 @@ const updater = createUpdater({ ui, i18n, save });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
+
+## Języki (`game-kit/i18n`, od 1.9.0)
+
+Teksty game-kit (`KIT_STRINGS` w `src/strings.js`: sklep, ustawienia, zgłoszenie błędu, ocena, „Inne gry”, blokada zakupów, aktualizacja, prywatność) są w językach `pl`, `en`, `de`, `es` i `pt` (portugalski w wersji brazylijskiej, forma „você”; niemiecki i hiszpański na „du” / „tú”). Gra włącza język, podając własny słownik, nawet pusty:
+
+```js
+const i18n = createI18n({ dicts: { pl, en, de, es, pt }, fallback: 'en' });
+i18n.setLang(save.data.settings.lang || i18n.detect());
+```
+
+- Przełącznik w Ustawieniach pokazuje tylko języki ze słownikiem gry: „Polski”, „English”, „Deutsch”, „Español”, „Português (Brasil)”.
+- `detect()` sprawdza `navigator.languages` (albo `navigator.language`) po głównym podtagu: `pt-BR` i `pt-PT` → `pt`, `es-ES`, `es-MX`, `es-419` → `es`, `de-AT` → `de`. Pierwszy pasujący język wygrywa, inaczej `fallback`. To samo dopasowanie jest w `matchLang(tags, codes, fallback)` (eksport z `game-kit/i18n`).
+- Klucze gry nadpisują klucze game-kit. Brakujący klucz gry bierze się z `fallback`.
+- `src/games.json` ma opisy gier w `de`, `es`, `pt`. Nazwy gier zostają angielskie (Słowiak to poza polskim „Wordrift”), a Pasjans ma „Solitär” / „Solitario” / „Paciência”.
+- Test `tests/i18n.test.js` pilnuje, że każdy klucz z `en` ma niepusty odpowiednik z tymi samymi `{zmiennymi}` w `pl`, `de`, `es` i `pt`, oraz długości etykiet na wąskich przyciskach. Nowy klucz w `strings.js` trzeba więc dopisać we wszystkich pięciu językach.
 
 ## Wiek gracza: Play Age Signals (`game-kit/age`, od 1.8.0)
 
@@ -262,7 +277,7 @@ telemetry.track('rewarded_watch', { placement: 'revive' });
   const ads = createAds({ config: ADS, save, t: i18n.t, telemetry });
   await ads.init(); // → ads_state { status: 'admob' }
   ```
-  Workflow n8n wysyła na Telegram alert „📵 Reklamy nie działają” przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja (deduplikacja w tabeli `cl_seen_alerts`). Webhook `cl-telemetry-stats` zwraca dla każdej gry `ads_state_7d`: stany z ostatnich 7 dni według wersji (`version`, `status`, `events`, `installs`, `last_seen`).
+  Workflow n8n wysyła na Telegram alert „📵 Reklamy nie działają” przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja, tylko z buildów natywnych (`platform` inne niż `web`; w przeglądarce `demo` jest zamierzone). Deduplikacja w tabeli `cl_seen_alerts`. Webhook `cl-telemetry-stats` zwraca dla każdej gry `ads_state_7d`: stany z ostatnich 7 dni według wersji, najnowsza wersja (wg ostatniego zdarzenia) pierwsza (`version`, `status`, `events`, `installs`, `last_seen`).
 - **Backend n8n + Postgres**: schemat tabel i indeksów w [`tools/telemetry.sql`](tools/telemetry.sql), gotowy workflow do importu w [`tools/n8n-telemetry.json`](tools/n8n-telemetry.json) (po imporcie uzupełnij credentiale Postgres i Telegram oraz zmienne środowiskowe `TELEMETRY_PANEL_KEY` i `TELEGRAM_CHAT_ID`). Przy aktualizacji istniejącej bazy uruchom ponownie `tools/telemetry.sql` (same `CREATE … IF NOT EXISTS`, dochodzi tabela `cl_seen_alerts`) i zaimportuj workflow na nowo.
 
 ## „Inne gry Cuprum Labs” (`game-kit/crosspromo`)
