@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+// Fake `adb` for tests/androidSmoke.test.js. Answers from files in $FAKE_ADB_DIR:
+//   logcat[.<launch>].txt, crash[.<launch>].txt, pid[.<launch>].txt, window[.<launch>].txt
+// (<launch> = how many times `am start` ran; the plain name is the fallback).
+// Every call is appended to calls.log. FAKE_HIDE_SMOKE_DUMPS=<n>: CL_SMOKE lines show up only from
+// the (n+1)-th full `logcat -d` dump (a game that reports late).
+const fs = require('fs');
+const path = require('path');
+const dir = process.env.FAKE_ADB_DIR;
+const args = process.argv.slice(2);
+fs.appendFileSync(path.join(dir, 'calls.log'), args.join(' ') + '\n');
+const statePath = path.join(dir, 'state.json');
+const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : { launches: 0 };
+const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
+const read = (name, fallback = '') => {
+  for (const f of [`${name}.${state.launches}.txt`, `${name}.txt`]) {
+    const p = path.join(dir, f);
+    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
+  }
+  return fallback;
+};
+const out = (s) => process.stdout.write(s);
+const cmd = args.join(' ');
+
+if (args[0] === 'wait-for-device') process.exit(0);
+if (args[0] === 'install') process.exit(fs.existsSync(path.join(dir, 'install-fails')) ? 1 : 0);
+if (args[0] === 'logcat') {
+  if (args.includes('-c')) process.exit(0);
+  if (args.includes('-b') && args.includes('crash')) { out(read('crash')); process.exit(0); }
+  if (args.includes('-s')) { out(read('console-errors')); process.exit(0); }
+  state.dumps = (state.dumps || 0) + 1; save();
+  const hide = state.dumps <= Number(process.env.FAKE_HIDE_SMOKE_DUMPS || 0);
+  out(read('logcat').split('\n').filter((l) => !(hide && l.includes('CL_SMOKE'))).join('\n'));
+  process.exit(0);
+}
+if (args[0] === 'shell') {
+  if (cmd.startsWith('shell pm path android')) { out('package:/system/framework/framework-res.apk\n'); process.exit(0); }
+  if (cmd === 'shell pidof com.google.android.gms') { out('1234\n'); process.exit(0); }
+  if (args[1] === 'pidof') {
+    const pid = read('pid', '4321\n');
+    out(pid);
+    process.exit(pid.trim() ? 0 : 1);
+  }
+  if (args[1] === 'am' && args[2] === 'start') { state.launches++; save(); out('Starting: Intent\nStatus: ok\n'); process.exit(0); }
+  if (args[1] === 'am' && args[2] === 'broadcast') { state.closedDialogs = (state.closedDialogs || 0) + 1; save(); process.exit(0); }
+  if (args[1] === 'dumpsys' && args[2] === 'window') { out(read('window', DEFAULT_WINDOW())); process.exit(0); }
+}
+process.stderr.write(`fake adb: unknown command: ${cmd}\n`);
+process.exit(1);
+
+function DEFAULT_WINDOW() {
+  const pkg = process.env.FAKE_PKG || 'pl.cuprumlabs.demo';
+  return `  mCurrentFocus=Window{a1b2 u0 ${pkg}/${pkg}.MainActivity}\n  mFocusedApp=ActivityRecord{c3d4 u0 ${pkg}/.MainActivity t12}\n`;
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0 (2026-12-23)
+- **Wspólny test reklam na emulatorze (`release-smoke`, zgłoszenie #25).** Każda gra może sprawdzić w CI, że reklamy z game-kit naprawdę działają w buildzie release. Błąd „Reklama · demo” z 23.12 przeszedł niezauważony, bo reklamy w smoke ładował tylko Hexpile, i to z pominięciem kroku zgody.
+- **`game-kit/smoke` (nowy, `src/smoke.js`)**: `smokeReport({ ads })` wypisuje `CL_SMOKE ads=<ads.status>` po zakończeniu `ads.init()`, `adsSmokeVerdict(status)` (sukces: `admob`, `admob, consent: …`; porażka: `demo`, `unavailable: …`), `isSmokeBuild()`. Działa tylko w buildzie `CL_SMOKE=1`, w każdym innym buildzie to no-op.
+- **`tools/build.js`**: `CL_SMOKE=1` ustawia `__CL_SMOKE__` i `<meta name="cl-smoke">`. Połączenie z `ADS_TESTING=false` kończy się błędem.
+- **`tools/smoke-prepare.mjs`**: włącza logi konsoli WebView w skopiowanym `capacitor.config.json` (w release Capacitor je ukrywa) i sprawdza, że `dist/` to build smoke z `smokeReport`.
+- **`tools/android-smoke.sh`**: wspólny skrypt na bazie Hexpile i Pourly. Sprawdza crash, ANR, okno błędu i wiersz `CL_SMOKE`, czeka na stabilne Google Play Services, ponawia start przy `dying proc com.google.android.gms` i ignoruje ANR innych aplikacji. Testy na przykładowych logach z podstawionym `adb`.
+- **`ci/release-smoke.yml`**: gotowy workflow (`workflow_dispatch` + tagi `v*`, 75 min, zwolnienie dysku, ponowienie bootu emulatora). Wdrożenie w grach opisuje README („Test reklam na emulatorze”). Wersja 1.10.0, bo 1.9.0 i 1.9.1 są zajęte przez otwarte PR-y #28 i #27.
+
 ## 1.8.2 (2026-12-23)
 - **Zgoda (UMP) nie wyłącza już reklam.** Do 1.8.1 błąd `requestConsentInfo` (np. brak komunikatu RODO w AdMob albo nieczytelna jeszcze konfiguracja konta) przerywał `init()`, a gra przechodziła na atrapę „Reklama · demo”, także na telefonach testerów. Teraz AdMob działa po `initialize()`, a błąd zgody jest tylko zapisywany.
 - **`ads.status`** to krótki stan reklam: `admob`, `admob, consent: …`, `unavailable: …` albo `demo`. Trafia do zgłoszenia błędu jako linia „Reklamy: …”, więc przyczynę widać bez logów z telefonu.

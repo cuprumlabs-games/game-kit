@@ -8,6 +8,21 @@
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
 - [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
+- [x] 1.10.0 – wspólny test reklam na emulatorze `release-smoke` (zgłoszenie #25)
+
+## #25 Wspólny test reklam na emulatorze (release-smoke) — [x] zrobione (1.10.0, 2026-12-23)
+
+Zrobione:
+- `game-kit/smoke`: `smokeReport({ ads })` wypisuje do logcat `CL_SMOKE ads=<ads.status>`, ale tylko w buildzie `CL_SMOKE=1` (`__CL_SMOKE__` z `tools/build.js`; odmowa przy `ADS_TESTING=false`). W innych buildach to no-op.
+- `tools/smoke-prepare.mjs` włącza `loggingBehavior: production` w kopii configu Capacitora po `cap sync`. Bez tego `console.log` nie trafia do logcat w buildzie release (sprawdzone w źródłach Capacitora: `CapConfig`, `Logger`).
+- `tools/android-smoke.sh` na bazie Hexpile i Pourly: stabilne GMS, jedno ponowienie przy `dying proc`, ANR innych aplikacji tylko jako ostrzeżenie, a do tego wymagany wiersz `CL_SMOKE ads=admob` lub `admob, consent: …`.
+- `ci/release-smoke.yml` (`workflow_dispatch` + `v*`, 75 min, zwolnienie dysku, ponowienie bootu emulatora). README: sekcja „Test reklam na emulatorze”, krok po kroku dla gier.
+- Testy: `tests/androidSmoke.test.js` (15 scenariuszy z podstawionym `adb`: sukces, zgoda, `demo`, `unavailable`, brak wiersza, ANR launchera, ANR gry, okno błędu, crash, `dying proc` raz i dwa razy, śmierć procesu, spóźniony wiersz) i `tests/smoke.test.js`.
+- Wersja 1.10.0 (1.9.0 i 1.9.1 są zajęte przez otwarte PR-y #28 i #27).
+
+Zostało:
+- Skryptu nie uruchomiono na prawdziwym emulatorze (tu nie ma Android SDK). Pierwsze wdrożenie w grze (np. Pourly, który używa `game-kit/tools/build.js`) to sprawdzi: Actions → „Release smoke” → Run workflow.
+- Wdrożenie w 10 grach to osobne zadania (README → „Wdrożenie w grze”): podbicie game-kit, `smokeReport({ ads })`, workflow, usunięcie starego `release-smoke` z Hexpile i Pourly.
 
 ## #18 Play Age Signals (Brazylia, ECA Digital): moduł wieku i blokada zakupów dla nieletnich — [x] zrobione (1.8.0, 2026-12-23)
 

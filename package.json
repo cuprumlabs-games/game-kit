@@ -1,7 +1,7 @@
 {
   "name": "game-kit",
-  "version": "1.8.2",
-  "description": "Shared modules for Cuprum Labs games: save, audio/haptics, fx, glossy sprites, rng, AdMob, RevenueCat, i18n, Play Age Signals, UI overlays, in-app review, single-file build, Android CI.",
+  "version": "1.10.0",
+  "description": "Shared modules for Cuprum Labs games: save, audio/haptics, fx, glossy sprites, rng, AdMob, RevenueCat, i18n, Play Age Signals, UI overlays, in-app review, single-file build, Android CI, release smoke test.",
   "private": true,
   "type": "module",
   "exports": {
@@ -23,9 +23,13 @@
     "./games.json": "./src/games.json",
     "./telemetry": "./src/telemetry.js",
     "./age": "./src/age.js",
+    "./smoke": "./src/smoke.js",
     "./styles.css": "./src/styles.css",
     "./tools/build.js": "./tools/build.js",
     "./tools/install-age-signals.mjs": "./tools/install-age-signals.mjs",
+    "./tools/smoke-prepare.mjs": "./tools/smoke-prepare.mjs",
+    "./tools/android-smoke.sh": "./tools/android-smoke.sh",
+    "./ci/release-smoke.yml": "./ci/release-smoke.yml",
     "./native/android/AgeSignalsPlugin.java": "./native/android/AgeSignalsPlugin.java"
   },
   "scripts": {
