@@ -21,6 +21,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | styles | `game-kit/styles.css` | wygląd overlayów, przycisków, sklepu, czcionka Baloo 2 (OFL) |
 | build | `node node_modules/game-kit/tools/build.js` | jeden plik `dist/index.html` (JS, CSS, czcionki inline); `ADS_TESTING=false` dla wydania; stała `__APP_VERSION__` = `VERSION_NAME` z CI albo `version` z `package.json` gry |
 | CI | `templates/android.yml` | GitHub Actions: debug APK w PR/`workflow_dispatch` (2 dni) + podpisany AAB z `main`/tagów `v*` (7 dni), odporne na limit artefaktów |
+| smoke | `game-kit/smoke`, `tools/android-smoke.sh`, `ci/release-smoke.yml` | test reklam na emulatorze: `smokeReport({ ads })` wypisuje `ads.status` do logcat (`CL_SMOKE ads=admob`) tylko w buildzie `CL_SMOKE=1`; wspólny skrypt i job `release-smoke` (od 1.10.0, [niżej](#test-reklam-na-emulatorze-release-smoke-od-1100)) |
 | sklep | `tools/frame.html` | ramki zrzutów ekranu 1080×1920 z podpisem |
 
 Działający przykład z użyciem wszystkich modułów: [`examples/minimal`](examples/minimal/src/main.js).
@@ -371,6 +372,46 @@ if (!save.data.tutorialDone) {
 }
 ```
 
+## Test reklam na emulatorze (`release-smoke`, od 1.10.0)
+
+Job `release-smoke` buduje APK release (R8, testowe reklamy Google) i uruchamia go na emulatorze z Google Play Services. Sprawdza, czy **reklamy z game-kit naprawdę działają**, a nie tylko czy gra się uruchamia. Stan bierze z samego game-kit (`ads.status`), bez osobnego wywołania AdMob. Bez tego błąd „Reklama · demo” z 23.12 przeszedł niezauważony.
+
+| Wiersz w logcat (`Capacitor/Console`) | Wynik |
+|---|---|
+| `CL_SMOKE ads=admob` | sukces |
+| `CL_SMOKE ads=admob, consent: …` | sukces (błąd zgody UMP nie wyłącza reklam, zob. 1.8.2) |
+| `CL_SMOKE ads=demo` | porażka (atrapa z przeglądarki zamiast AdMob) |
+| `CL_SMOKE ads=unavailable: …` | porażka (np. `no AdMob plugin`, `init: …`) |
+| brak wiersza przez `SMOKE_ADS_SECONDS` (120 s) | porażka |
+
+Poza reklamami skrypt [`tools/android-smoke.sh`](tools/android-smoke.sh) (na bazie Hexpile i Pourly) kończy się porażką przy błędzie instalacji, crashu (`FATAL EXCEPTION`), ANR gry, oknie błędu gry albo gdy aplikacja nie działa po 30 s. Przy tym toleruje problemy emulatora, które nie są winą gry:
+- czeka, aż PID Google Play Services przestanie się zmieniać po starcie emulatora,
+- gdy system zabije grę z powodu `dying proc com.google.android.gms`, uruchamia ją jeszcze raz (tylko raz),
+- okno ANR **innej** aplikacji (np. launchera) nad `MainActivity` daje ostrzeżenie i zostaje zamknięte,
+- workflow zwalnia miejsce na dysku przed bootem emulatora i ponawia boot raz, gdy emulator nie wstanie (plik `SMOKE_STARTED_MARKER` odróżnia timeout bootu od prawdziwej porażki testu).
+
+Jak to działa:
+1. `CL_SMOKE=1 npm run build`: `tools/build.js` ustawia stałą `__CL_SMOKE__ = true` i dopisuje `<meta name="cl-smoke" content="1">`. Odmawia przy `ADS_TESTING=false`, więc smoke nigdy nie ładuje prawdziwych reklam. W każdym innym buildzie (debug APK, AAB do Sklepu Play, przeglądarka) flaga jest `false`, a `smokeReport()` nic nie robi. Flaga nie trafia do wydania, bo AAB buduje osobny job bez `CL_SMOKE`.
+2. `smokeReport({ ads })` czeka, aż `ads.init()` się skończy (razem ze zgodą, najwyżej 45 s), i raz wypisuje `CL_SMOKE ads=<ads.status>`.
+3. `tools/smoke-prepare.mjs` (po `npx cap sync android`) ustawia `android.loggingBehavior = "production"` w **kopii** `android/app/src/main/assets/capacitor.config.json`. Capacitor domyślnie ukrywa `console.log` w buildzie release, więc bez tego wiersz nie dotarłby do logcat. Skrypt sprawdza też, że `dist/` to build smoke z `smokeReport`.
+4. `tools/android-smoke.sh` instaluje APK, uruchamia `appId` z tego configu (albo `SMOKE_PKG`) i czyta logcat.
+
+### Wdrożenie w grze
+
+1. Podbij `game-kit` do commita z 1.10.0 (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`), odśwież `package-lock.json` i sprawdź, że nie ma w nim `git+ssh`.
+2. W kodzie gry, zaraz po `ads.init()`:
+   ```js
+   import { smokeReport } from 'game-kit/smoke';
+   ads.init();
+   smokeReport({ ads }); // no-op poza buildem CL_SMOKE=1
+   ```
+3. Skrypt `build` musi korzystać z `node node_modules/game-kit/tools/build.js`. Gra z własnym `tools/build.js` (Hexpile, Snapblok) dopisuje to samo co game-kit: `__CL_SMOKE__: process.env.CL_SMOKE === '1' ? 'true' : 'false'` w `define`, `<meta name="cl-smoke" content="1">` w `<head>` buildu smoke i odmowę przy `ADS_TESTING=false`.
+4. Skopiuj [`ci/release-smoke.yml`](ci/release-smoke.yml) do `.github/workflows/release-smoke.yml`. Działa bez zmian: nazwa artefaktu bierze się z nazwy repo, pakiet z `capacitor.config`, limit czasu wynosi 75 minut, a uruchamiają go `workflow_dispatch` i tagi `v*`. Podpis to jednorazowy klucz z joba, więc nie potrzeba sekretów.
+5. Gry, które mają już job `release-smoke` w `android.yml` (Hexpile, Pourly): usuń go razem z własnym `tools/android-smoke.sh`, a w Hexpile także natywny `ADS_SMOKE` / `-PadsSmoke` i `HEXPILE_SMOKE`. Zastępuje je nowy workflow.
+6. Uruchom „Release smoke” ręcznie (Actions → Run workflow) i sprawdź w logu `game-kit ads status after …s: admob` oraz `SMOKE OK`.
+
+Zmienne skryptu: `SMOKE_PKG`, `SMOKE_ACTIVITY` (`.MainActivity`), `SMOKE_WATCH_SECONDS` (30), `SMOKE_ADS_SECONDS` (120), `SMOKE_GMS_WAIT_SECONDS` (120), `SMOKE_GMS_STABLE_SECONDS` (30), `SMOKE_CAP_CONFIG`, `SMOKE_STARTED_MARKER`. Testy skryptu na przykładowych logach (sukces, `demo`, `unavailable`, ANR launchera, `dying proc`, crash) są w `tests/androidSmoke.test.js` i używają podstawionego `adb` z `tests/fixtures/fake-adb`.
+
 ## CI Android (`templates/android.yml`)
 
 Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-artifact@v5`, ogranicza liczbę i czas przechowywania artefaktów (oszczędzając miesięczny limit 500 MB na GitHub Free) oraz nie psuje wyniku buildu przy przepełnieniu magazynu artefaktów.
@@ -388,7 +429,7 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 ### Jak przenieść zmianę do gry
 
 1. **Porównaj pliki zamiast nadpisywać w ciemno:** zestaw `templates/android.yml` z `.github/workflows/android.yml` w repozytorium gry (np. `diff -u`).
-2. **Nie usuwaj dodatkowych jobów i kroków gry:** wiele gier ma własne joby lub kroki (np. `release-smoke` w Hexpile, konfigurację `GH_PAT`, własną nazwę artefaktu). Zostaw je bez zmian — jedynie w ich krokach `upload-artifact` dopisz `retention-days` oraz `continue-on-error: true` (i zaktualizuj wersję akcji do `@v5`).
+2. **Nie usuwaj dodatkowych jobów i kroków gry:** wiele gier ma własne joby lub kroki (np. stary `release-smoke` w Hexpile, który zastępuje [`ci/release-smoke.yml`](ci/release-smoke.yml), konfigurację `GH_PAT`, własną nazwę artefaktu). Zostaw je bez zmian — jedynie w ich krokach `upload-artifact` dopisz `retention-days` oraz `continue-on-error: true` (i zaktualizuj wersję akcji do `@v5`).
 3. **Zaktualizuj kroki w jobie `build`:**
    - przełącz `actions/upload-artifact` na `@v5`,
    - dla kroku uploadu Debug APK dodaj `id: upload-debug-apk`, `if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'`, `retention-days: 2` oraz `continue-on-error: true` (a przy `./gradlew assembleDebug` opcjonalnie ten sam warunek `|| env.HAS_KEYSTORE != 'true'`),
@@ -397,7 +438,8 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.3`).
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.9.3`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.10.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.10.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.10.0`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

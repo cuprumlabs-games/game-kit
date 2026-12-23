@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0 (2026-12-23)
+- **Wspólny test reklam na emulatorze (`release-smoke`, zgłoszenie #25).** Każda gra może sprawdzić w CI, że reklamy z game-kit naprawdę działają w buildzie release. Błąd „Reklama · demo” z 23.12 przeszedł niezauważony, bo reklamy w smoke ładował tylko Hexpile, i to z pominięciem kroku zgody.
+- **`game-kit/smoke` (nowy, `src/smoke.js`)**: `smokeReport({ ads })` wypisuje `CL_SMOKE ads=<ads.status>` po zakończeniu `ads.init()`, `adsSmokeVerdict(status)` (sukces: `admob`, `admob, consent: …`; porażka: `demo`, `unavailable: …`), `isSmokeBuild()`. Działa tylko w buildzie `CL_SMOKE=1`, w każdym innym buildzie to no-op.
+- **`tools/build.js`**: `CL_SMOKE=1` ustawia `__CL_SMOKE__` i `<meta name="cl-smoke">`. Połączenie z `ADS_TESTING=false` kończy się błędem.
+- **`tools/smoke-prepare.mjs`**: włącza logi konsoli WebView w skopiowanym `capacitor.config.json` (w release Capacitor je ukrywa) i sprawdza, że `dist/` to build smoke z `smokeReport`.
+- **`tools/android-smoke.sh`**: wspólny skrypt na bazie Hexpile i Pourly. Sprawdza crash, ANR, okno błędu i wiersz `CL_SMOKE`, czeka na stabilne Google Play Services, ponawia start przy `dying proc com.google.android.gms` i ignoruje ANR innych aplikacji. Testy na przykładowych logach z podstawionym `adb`.
+- **`ci/release-smoke.yml`**: gotowy workflow (`workflow_dispatch` + tagi `v*`, 75 min, zwolnienie dysku, ponowienie bootu emulatora). Wdrożenie w grach opisuje README („Test reklam na emulatorze”). Wersja 1.10.0, bo 1.9.0 i 1.9.1 są zajęte przez otwarte PR-y #28 i #27.
+
 ## 1.9.3 (2026-12-23)
 - **Stan reklam w telemetrii.** `createAds({ telemetry })` (opcjonalnie, obiekt z `game-kit/telemetry`): po każdym `init()` wysyła zdarzenie `ads_state` z `{ status }` (= `ads.status`: `admob`, `admob, consent: …`, `unavailable: …`, `demo`). Pierwszy stan w sesji i potem tylko zmiany (np. ponowny init zadziałał), maks. 5 zdarzeń na sesję. Ponowne próby z tym samym wynikiem nic nie wysyłają. Bez danych osobowych. Błąd telemetrii nie wpływa na reklamy.
 - **Alert na Telegram, gdy reklamy w sklepie nie działają** (`tools/n8n-telemetry.json`): przy pierwszym `ads_state` ze stanem `unavailable…` albo `demo` dla pary gra + wersja, tylko z buildów natywnych (`platform` ≠ `web`), więc uruchomienie w przeglądarce nie zajmuje alertu i nie wycisza prawdziwego problemu ze sklepu. Deduplikacja w nowej tabeli `cl_seen_alerts (game, version, kind)` w `tools/telemetry.sql` (migracja: ponowne uruchomienie pliku, wszystko `IF NOT EXISTS`).
