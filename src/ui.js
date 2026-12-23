@@ -1,7 +1,7 @@
 /**
  * DOM overlays shared by every game: HUD, home, pause, game over, shop, settings, bug report.
  *
- *   const ui = createUI({ save, i18n, ads, store, sound, themes, renderThemePreview, game: { name, version, context } });
+ *   const ui = createUI({ save, i18n, ads, store, sound, themes, renderThemePreview, game: { name, version, context, appId } });
  *   ui.initLayer(document.getElementById('layer'));
  *   const hud = ui.createHud(document.getElementById('ui'), { onPause, onCoins });
  *
@@ -10,7 +10,7 @@
  */
 
 import { createUpdater } from './update.js';
-import { createCrossPromo } from './crosspromo.js';
+import { createCrossPromo, openStoreUrl, buildStoreUrls } from './crosspromo.js';
 import { createCoachMark, showTutorial } from './tutorial.js';
 
 export { createCoachMark, showTutorial };
@@ -211,6 +211,7 @@ export function createUI({
   bugReport = true,
   autoCheck = true,
   updater = null,
+  rate = true,
   crossPromo = null,
   openUrl
 }) {
@@ -221,6 +222,9 @@ export function createUI({
   let autoChecked = false;
   let boundUpdater = updater;
   const customTabs = [];
+  let openOverlays = 0;
+  const coachMarks = new Set();
+  const tutorials = new Set();
 
   const shop = {
     addTab({ id, label, render }) {
@@ -278,8 +282,13 @@ export function createUI({
     const el = h('div', { class: 'overlay' }, card);
     if (dismiss) el.addEventListener('pointerdown', (e) => { if (e.target === el) { close(); dismiss(); } });
     layer.append(el);
+    openOverlays += 1;
+    let closed = false;
     requestAnimationFrame(() => el.classList.add('in'));
     function close() {
+      if (closed) return;
+      closed = true;
+      openOverlays = Math.max(0, openOverlays - 1);
       el.classList.remove('in');
       el.classList.add('out');
       setTimeout(() => el.remove(), 260);
@@ -564,6 +573,22 @@ export function createUI({
     else if (globalThis.location) globalThis.location.href = url;
   }
 
+  /**
+   * Opens the game's Play Store page via crosspromo's openStoreUrl (Android: market:// first,
+   * https://play.google.com fallback). createUI's openUrl is fire-and-forget, so here only an
+   * explicit false / { completed: false } counts as failure.
+   */
+  function openStorePage(appId = game?.appId) {
+    if (!buildStoreUrls(appId)) return Promise.resolve(false);
+    const opener = openUrl
+      ? (url) => {
+          const res = openUrl(url);
+          return res === undefined ? true : res;
+        }
+      : undefined;
+    return openStoreUrl(appId, { openUrl: opener });
+  }
+
   /** Bug report dialog that opens a pre-filled mailto: draft in the user's email client. */
   function showBugReport({ gameName = game?.name, version = game?.version || appVersion(), context = game?.context, onClose } = {}) {
     const deviceInput = h('input', { type: 'text', placeholder: t('bug.devicePlaceholder'), maxlength: 120, autocomplete: 'off' });
@@ -632,7 +657,7 @@ export function createUI({
     return close;
   }
 
-  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, ourGames } = {}) {
+  function showSettings({ onClose, extraRows = [], bugReport: showBug = bugReport, ourGames, rate: showRate = rate } = {}) {
     const promo = ourGames === false ? null : (ourGames ? resolveCrossPromo(ourGames) : defaultCrossPromo);
     const gamesList = promo ? promo.list() : [];
     const row = (label, key) => {
@@ -663,6 +688,7 @@ export function createUI({
         : null,
       h('details', { class: 'howto' }, h('summary', {}, t('settings.howTo')), h('p', {}, t('howto.text'))),
       showBug ? h('button', { class: 'btn soft', onclick: () => showBugReport() }, t('settings.bugReport')) : null,
+      showRate && buildStoreUrls(game?.appId) ? h('button', { class: 'btn soft', 'aria-label': t('review.rate'), onclick: () => openStorePage() }, t('settings.rate')) : null,
       ads && !ads.isMock ? h('button', { class: 'btn ghost', onclick: () => ads.privacy() }, t('settings.privacy')) : null,
       h('button', { class: 'btn primary', onclick: () => { close(); onClose?.(); } }, t('common.close'))
     ], { cls: 'settings', dismiss: () => onClose?.() });
@@ -671,12 +697,29 @@ export function createUI({
 
   const api = {
     h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, showGames, shop,
+    openStorePage,
     createCoachMark(opts = {}) {
       const normalized = opts?.nodeType ? { root: opts } : (opts || {});
-      return createCoachMark({ root: layer || globalThis.document?.body, i18n, t, ...normalized });
+      const coach = createCoachMark({ root: layer || globalThis.document?.body, i18n, t, ...normalized });
+      coachMarks.add(coach);
+      const destroy = coach.destroy;
+      if (typeof destroy === 'function') coach.destroy = (...args) => { coachMarks.delete(coach); return destroy(...args); };
+      return coach;
     },
     showTutorial(steps, opts = {}) {
-      return showTutorial(steps, { root: layer || globalThis.document?.body, save, i18n, t, ...opts });
+      const tour = showTutorial(steps, { root: layer || globalThis.document?.body, save, i18n, t, ...opts });
+      if (tour) tutorials.add(tour);
+      return tour;
+    },
+    /** True while any game-kit overlay, coach mark or tutorial is on screen. */
+    isBusy() {
+      if (openOverlays > 0) return true;
+      for (const c of coachMarks) if (c?.el) return true;
+      for (const tour of tutorials) {
+        if (tour?.active) return true;
+        tutorials.delete(tour);
+      }
+      return false;
     },
     initLayer(root) { layer = root; }
   };

@@ -19,7 +19,19 @@ export function buildPlayStoreUrl(appId) {
   return id ? `https://play.google.com/store/apps/details?id=${encodeURIComponent(id)}` : '';
 }
 
+const APP_ID_RE = /^[A-Za-z][\w]*(\.[A-Za-z_][\w]*)+$/;
+
+/** True for a valid Android application id (e.g. pl.cuprumlabs.snapblok). */
+export function isValidAppId(appId) {
+  return APP_ID_RE.test(String(appId || '').trim());
+}
+
+/**
+ * Play Store URLs for appId: { market: 'market://…', web: 'https://play.google.com/…' },
+ * or null when appId is not a valid Android application id.
+ */
 export function buildStoreUrls(appId) {
+  if (!isValidAppId(appId)) return null;
   return {
     market: buildMarketUrl(appId),
     web: buildPlayStoreUrl(appId)
@@ -64,12 +76,12 @@ function pageStillVisible() {
  * Options:
  *   openUrl(url, urls)  custom opener; must return true / { completed: true } on success
  *   android             override platform detection (default: Capacitor platform or user agent)
- *   fallbackMs          location.href path: how long to wait for the app switch before
+ *   fallbackMs          location.href path (only without a native opener): how long to wait for the app switch before
  *                       navigating to the web URL (default 1500)
  */
 export async function openStoreUrl(appId, { openUrl, android, fallbackMs = 1500 } = {}) {
   const urls = buildStoreUrls(appId);
-  if (!urls.market || !urls.web) return false;
+  if (!urls) return false;
   const onAndroid = typeof android === 'boolean' ? android : isAndroidEnv();
   const order = onAndroid ? [urls.market, urls.web] : [urls.web];
 
@@ -87,7 +99,12 @@ export async function openStoreUrl(appId, { openUrl, android, fallbackMs = 1500 
   }
 
   const capOpener = resolveOpener();
-  if (capOpener && await tryAll((url) => capOpener({ url }))) return true;
+  if (capOpener) {
+    // A native opener answered "not opened" for every URL (e.g. no Play Store on the device).
+    // Do not fall back to location.href = market://: in a WebView that can replace the game
+    // with an ERR_UNKNOWN_URL_SCHEME page.
+    return tryAll((url) => capOpener({ url }));
+  }
 
   const win = globalThis.window;
   const loc = win?.location || globalThis.location;

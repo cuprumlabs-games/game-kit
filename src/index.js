@@ -10,4 +10,5 @@ export * from './ui.js';
 export * from './update.js';
 export * from './telemetry.js';
 export * from './rng.js';
+export * from './review.js';
 export * from './crosspromo.js';
