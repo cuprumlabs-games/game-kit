@@ -129,7 +129,7 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
   const init = () => (initRun = initRun || doInit().finally(() => { initRun = null; }));
   const ensure = async () => { if (impl === NoAds) await init(); };
 
-  return {
+  const api = {
     init,
     /** Paced so ads never feel spammy; skipped after "remove ads". */
     async maybeInterstitial() {
@@ -163,4 +163,7 @@ export function createAds({ config, save, t = (k) => k, age = null, native = isN
     /** Resolves with the final age policy. */
     ageReady: ageTrack.ready
   };
+  // Bug reports read the state even when a game wraps the ads object in its own gate.
+  try { globalThis.__clAds = api; } catch { /* frozen global */ }
+  return api;
 }

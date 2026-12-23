@@ -158,3 +158,9 @@ test('ads.status: demo in the browser, reason on a device', async () => {
     assert.equal(ads.status, 'unavailable: no AdMob plugin');
   } finally { globalThis.Capacitor = prev; }
 });
+
+test('bug report gets the ads status even through a game wrapper', async () => {
+  const ads = createAds({ config: {}, save: fresh(), native: false });
+  const wrapper = { rewarded: () => ads.rewarded() }; // no status getter
+  assert.equal(wrapper.status ?? globalThis.__clAds?.status, 'demo');
+});
