@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0 (2026-12-22)
+- `game-kit/crosspromo` + `game-kit/games.json`: „Inne gry Cuprum Labs”, czyli promocja gier studia offline. `createCrossPromo({ save, i18n, currentAppId })` z `pick()` (losowa inna gra, bez powtórzeń z rzędu, pomija `enabled: false`), `list()`, `dismiss()` (ukrycie na 7 dni), `open()` (`market://` tylko na Androidzie, fallback na `https://play.google.com/...`; za sukces uznawane wyłącznie `true` / `{ completed: true }`).
+- `createUI({ crossPromo })`: kafelek pod przyciskami `showHome` (nazwa, opis, „Zobacz”, „×”), wiersz „Nasze gry” w `showSettings` i okno `ui.showGames()`. Wymaga `game.appId` lub `crossPromo.currentAppId`; bez niego nic nie pokazuje.
+- Lista: Snapblok, Hexpile, Pourly, Tilelink, Arrowway, Plopfall, Słowiak (`pl.cuprumlabs.wordrift`), Pixgrid, Miedziak, Screwtopia; Pasjans z `enabled: false`.
+
 ## 1.5.0 (2026-12-19)
 - `game-kit/ui`: wspólny samouczek z podświetleniem: `createCoachMark()` i `showTutorial(steps)` (wycięcie z `updateRect`, blokada dotyku poza celem, dłoń SVG, dymek omijający `avoidRects`, „Pomiń” zawsze zamyka), `ui.createCoachMark` / `ui.showTutorial`, flaga `tutorialDone` w `KIT_DEFAULTS`.
 
