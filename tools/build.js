@@ -5,6 +5,7 @@
  */
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { hasViewportFitCover } from '../src/insets.js';
 
 const watch = process.argv.includes('--watch');
 // App version: VERSION_NAME from CI (1.0.<run> / tag), else the game's package.json.
@@ -12,6 +13,7 @@ const pkgVersion = existsSync('package.json') ? JSON.parse(readFileSync('package
 const appVersion = process.env.VERSION_NAME || pkgVersion || '0.0.0';
 mkdirSync('dist', { recursive: true });
 
+let warnedViewport = false;
 const inline = {
   name: 'inline-html',
   setup(build) {
@@ -22,6 +24,10 @@ const inline = {
       const html = readFileSync('index.html', 'utf8')
         .replace('<!--STYLE-->', () => `<style>${css}</style>`)
         .replace('<!--SCRIPT-->', () => `<script>${js.replace(/<\/script/g, '<\\/script')}</script>`);
+      if (!warnedViewport && !hasViewportFitCover(html)) {
+        warnedViewport = true;
+        console.warn('! index.html: viewport meta tag without viewport-fit=cover, safe-area insets (edge-to-edge) will be 0. Run game-kit/tools/install-edge-to-edge.mjs');
+      }
       writeFileSync('dist/index.html', html);
       console.log(`dist/index.html  ${(html.length / 1024).toFixed(0)} KB`);
     });

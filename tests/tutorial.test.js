@@ -640,3 +640,26 @@ test('ui.isBusy() is true while ui.createCoachMark() / ui.showTutorial() are on 
     assert.equal(ui.isBusy(), false);
   });
 });
+
+test('computeBubblePosition keeps the bubble clear of left/right insets (cutout in landscape)', () => {
+  const pos = computeBubblePosition({ hole: { x: 0, y: 100, w: 60, h: 40 }, viewportWidth: 800, viewportHeight: 360, bubbleWidth: 320, safeLeft: 48, safeRight: 24 });
+  assert.ok(pos.x >= 12 + 48, `x ${pos.x}`);
+  assert.ok(pos.x + 320 <= 800 - 12 - 24);
+  const narrow = computeBubblePosition({ hole: null, viewportWidth: 360, viewportHeight: 640, bubbleWidth: 340, safeLeft: 30, safeRight: 30 });
+  assert.ok(narrow.x >= 42);
+});
+
+test('createCoachMark keeps the bubble below the status bar / cutout (safe-area insets)', async () => {
+  const run = async (insets, opts = {}) => withDom({ width: 360, height: 640, reducedMotion: true }, async ({ findAll, layer }) => {
+    const coach = createCoachMark({ root: layer, readInsets: () => insets, ...opts });
+    coach.show({ rect: { x: 40, y: 0, w: 120, h: 20 }, text: 'Tu', step: 1, total: 1 });
+    const bubble = findAll(coach.el, (el) => el.classList.contains('gk-coach-bubble'))[0];
+    const top = parseInt(bubble.style.top, 10);
+    coach.hide();
+    return top;
+  });
+  assert.equal(await run({ top: 0, bottom: 0, left: 0, right: 0 }), 34);
+  assert.equal(await run({ top: 48, bottom: 24, left: 0, right: 0 }), 60);
+  // an explicit safeTop wins over the insets
+  assert.equal(await run({ top: 48, bottom: 0, left: 0, right: 0 }, { safeTop: 40 }), 40);
+});
