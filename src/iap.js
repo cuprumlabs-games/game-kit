@@ -12,6 +12,12 @@
  * signal/policy applies at once, a Promise as soon as it settles (no init() needed);
  * `store.ageReady` resolves with the final policy.
  * Restoring earlier purchases still works.
+ * The startup check is silent. Right before the first purchase of a session, when the
+ * age is still unknown, the store asks Play once more with its own prompt (`requestAge`,
+ * default getAgeSignal({ prompt: true })), so the Play dialog never blocks the game start.
+ *
+ * On a device the mock store is never used: without RevenueCat (no key, plugin missing,
+ * init failed) buy() returns { ok: false, unavailable: true } instead of granting for free.
  *
  * product = {
  *   id, kind: 'consumable' | 'non-consumable', price: '4,99 zł' (fallback label),
@@ -21,7 +27,15 @@
  * from RevenueCat on every start (restore). Bundled coins are granted once.
  */
 
-import { trackAgePolicy } from './age.js';
+import { trackAgePolicy, ageNeedsPrompt, getAgeSignal } from './age.js';
+
+/** Pure: is this a real device build (Android/iOS app), not the browser? */
+export function isNativeApp(cap = globalThis.Capacitor) {
+  if (!cap) return false;
+  if (typeof cap.isNativePlatform === 'function') return !!cap.isNativePlatform();
+  const p = cap.getPlatform?.();
+  return p === 'android' || p === 'ios';
+}
 
 export function grantProduct(save, product, { replay = false, onGrant } = {}) {
   const data = save.data;
@@ -34,8 +48,10 @@ export function grantProduct(save, product, { replay = false, onGrant } = {}) {
   save.persist(true);
 }
 
-export function createStore({ products, keys = {}, save, onGrant, age = null }) {
+export function createStore({ products, keys = {}, save, onGrant, age = null, requestAge = () => getAgeSignal({ prompt: true }), native = isNativeApp }) {
   const ageTrack = trackAgePolicy(age); // applied at once / as soon as the Promise settles, init() not needed
+  let agePrompted = false;
+  const onDevice = () => (typeof native === 'function' ? native() : !!native);
   const grant = (p, opts = {}) => grantProduct(save, p, { ...opts, onGrant });
 
   const Mock = {
@@ -73,7 +89,14 @@ export function createStore({ products, keys = {}, save, onGrant, age = null }) 
     }
   };
 
-  let impl = Mock;
+  // On a device the browser mock would hand out coins and "no ads" for free.
+  const Unavailable = {
+    async price() { return null; },
+    async buy() { return { ok: false, unavailable: true }; },
+    async restore() { return { ok: false, unavailable: true }; }
+  };
+
+  let impl = onDevice() ? Unavailable : Mock;
   const find = (id) => products.find((p) => p.id === id);
 
   return {
@@ -89,11 +112,18 @@ export function createStore({ products, keys = {}, save, onGrant, age = null }) 
     owned: (id) => save.data.purchases.includes(id),
     async price(id) { return (await impl.price(id)) || find(id)?.price || ''; },
     async buy(id) {
-      if (!(await ageTrack.ready).purchases) return { ok: false, blocked: true };
+      let policy = await ageTrack.ready;
+      if (policy.purchases && !agePrompted && age != null && ageNeedsPrompt(ageTrack.signal)) {
+        agePrompted = true; // once per session: a declined prompt is a decision, not an error to retry
+        policy = await ageTrack.update(requestAge());
+      }
+      if (!policy.purchases) return { ok: false, blocked: true };
       return impl.buy(find(id));
     },
     restore() { return impl.restore(); },
     get isMock() { return impl === Mock; },
+    /** True on a device when RevenueCat is not working (the shop shows "Unavailable"). */
+    get unavailable() { return impl === Unavailable; },
     /** True when the age signal says under 18 / supervised (see game-kit/age). */
     get purchasesBlocked() { return !ageTrack.current.purchases; },
     get agePolicy() { return ageTrack.current; },

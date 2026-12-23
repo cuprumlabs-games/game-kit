@@ -74,6 +74,7 @@ const store = createStore({ products: PRODUCTS, keys: REVENUECAT_KEYS, save, age
 - **Poniżej 18 lat albo konto nadzorowane przez rodzica**: zakupy zablokowane (w sklepie przycisk „Niedostępne”, `store.buy()` → `{ ok: false, blocked: true }`, `store.purchasesBlocked`), reklamy z nagrodą zostają, reklamy spersonalizowane wyłączone (`npa: true`, AdMob `tagForChildDirectedTreatment` dla 0–12 albo `tagForUnderAgeOfConsent` dla 13–17, `maxAdContentRating`).
 - **Brak sygnału** (przeglądarka, iOS, brak pluginu, błąd API, timeout) **albo 18+**: wszystko jak dotąd.
 - **Android**: natywny plugin [`native/android/AgeSignalsPlugin.java`](native/android/AgeSignalsPlugin.java) (biblioteka `com.google.android.play:age-signals:0.0.6`, minSdk 24) instaluje w grze `node node_modules/game-kit/tools/install-age-signals.mjs`.
+- **Okno Google Play** (od 1.8.1): przy starcie gra sprawdza wiek po cichu. Okno „podaj przedział wiekowy” pokazuje się dopiero przed pierwszym zakupem w sesji, gdy wiek jest nieznany (`createStore` robi to sam). Nie wywołuj `getAgeSignal({ prompt: true })` przy starcie gry.
 - Gotowy sygnał działa od razu, obietnica zaraz po rozwiązaniu, bez czekania na `init()` (`store.ageReady` / `ads.ageReady` dają końcową politykę).
 - Wiek nie opuszcza urządzenia: nie jest zapisywany, logowany ani wysyłany. Nie zbieramy daty urodzenia.
 - **Kompilacja Javy**: `npm test` kompiluje plugin z atrapami API, gdy jest `javac` (`tests/nativeJava.test.js`). Pełny build robi CI gry (`./gradlew assembleDebug`). Przy wdrożeniu do pierwszej gry trzeba sprawdzić, że ten build przechodzi.
@@ -349,6 +350,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.8.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.8.1`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

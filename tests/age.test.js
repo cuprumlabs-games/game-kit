@@ -134,7 +134,7 @@ test('getAgeSignal: 18+', async () => {
   const plugin = nativePlugin({ status: 'SHARED', ageLower: 18, ageRangeSource: 1 });
   const s = await getAgeSignal({ capacitor: android({ AgeSignals: plugin }) });
   assert.deepEqual(s, { status: 'shared', range: '18+', supervised: false });
-  assert.deepEqual(plugin.calls, [{ prompt: true }]);
+  assert.deepEqual(plugin.calls, [{ prompt: false }]);
   assert.equal(agePolicy(s).purchases, true);
 });
 

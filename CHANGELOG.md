@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1 (2026-12-23)
+- **Okno Google Play z pytaniem o wiek już nie przy starcie.** `getAgeSignal()` domyślnie sprawdza po cichu (`prompt: false`). `createStore` pyta Play z oknem dopiero tuż przed pierwszym zakupem w sesji, gdy wiek jest nieznany (`requestAge`, domyślnie `getAgeSignal({ prompt: true })`), i najwyżej raz na sesję. W 1.8.0 okno przy starcie odtwarzało `MainActivity`, przez co w WebView brakowało wtyczki AdMob (`error:no_plugin` w smoke Hexpile) i w grze pokazywała się „Reklama · demo”.
+- **Na urządzeniu nigdy nie ma atrap.** Bez działającego AdMob (`createAds`) reklama pełnoekranowa jest pomijana, a `rewarded()` zwraca `false`, więc gracz nie dostaje nagrody za reklamę, której nie było. Inicjalizacja ponawia się przy następnej reklamie. Bez działającego RevenueCat (`createStore`: brak klucza, brak wtyczki, błąd startu) `buy()` zwraca `{ ok: false, unavailable: true }` i nie przyznaje monet ani „bez reklam” za darmo. Atrapy zostają tylko w przeglądarce (podgląd w panelu, `npm run dev`).
+- Nowe: `isNativeApp()`, `ageNeedsPrompt()`, `trackAgePolicy().update()` / `.signal`, `ads.unavailable`, `store.unavailable`, opcja `native` (testy).
+- Gry: wystarczy podbić zależność. W grach, które same wywołują `getAgeSignal({ prompt: true })` przy starcie, usuń `prompt: true`.
+
 ## 1.8.0 (2026-12-23)
 - **`game-kit/age` (nowy, `src/age.js`)**: Play Age Signals (Brazylia/ECA Digital, ustawa 15.211/2025, i każdy inny kraj z sygnałem). `getAgeSignal()` → `{ status, range: '0-12'|'13-15'|'16-17'|'18+'|null, supervised }`. Nigdy nie rzuca, a w przeglądarce, na iOS, przy błędzie API i po timeoucie zwraca `range: null`. Czysta logika bez DOM: `normalizeAgeSignal`, `rangeFromBounds`, `agePolicy`, `toAgePolicy`, stałe `AGE_STATUS`, `AGE_ERROR_CODE`, `AGE_RANGE_SOURCE`. Eksport też z `game-kit`.
 - **Natywny most Android**: `native/android/AgeSignalsPlugin.java` (plugin Capacitor `AgeSignals`, `requestAgeSignalsAccess` + `checkAgeSignals`, biblioteka `com.google.android.play:age-signals:0.0.6`). Instalator `tools/install-age-signals.mjs` kopiuje plugin, dopisuje zależność, podnosi `minSdkVersion` do 24 i rejestruje plugin w `MainActivity`.
