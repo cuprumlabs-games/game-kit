@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.1 (2026-12-23)
+- Linia „Reklamy: …” w zgłoszeniu błędu działa także wtedy, gdy gra opakowuje `createAds` własnym obiektem bez gettera `status` (Miedziak, Hexpile, Pourly i inne). `createAds` zostawia odwołanie w `globalThis.__clAds`.
+
 ## 1.9.0 (2026-12-23)
 - **Niemiecki (`de`), hiszpański (`es`) i portugalski brazylijski (`pt`)** we wszystkich tekstach game-kit (`KIT_STRINGS`): sklep, ustawienia, zgłoszenie błędu, ocena, „Inne gry”, blokada zakupów, aktualizacja, prywatność, samouczek. Nieformalnie (du / tú / você). Krótsze etykiety tam, gdzie przycisk jest wąski, np. „Optionen” zamiast „Einstellungen”, „Ajustes” w ES/PT, „Gesperrt” / „Bloqueado” przy zablokowanych zakupach.
 - `LANG_LABELS.pt` to teraz „Português (Brasil)”.

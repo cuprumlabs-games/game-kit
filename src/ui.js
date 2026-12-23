@@ -600,7 +600,7 @@ export function createUI({
               description: descInput.value,
               device: deviceInput.value,
               lang: i18n.lang,
-              adsStatus: ads?.status,
+              adsStatus: ads?.status ?? globalThis.__clAds?.status,
               t
             });
             openMailto(url);
