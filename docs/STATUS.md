@@ -7,6 +7,7 @@
 - [x] 1.6.0 – „Inne gry Cuprum Labs” (crosspromo, #13)
 - [x] 1.7.0 – prośba o ocenę w Sklepie Play (In-App Review, zgłoszenie #7)
 - [x] 1.8.0 – Play Age Signals (Brazylia, ECA Digital, zgłoszenie #18)
+- [x] 1.8.1 – okno wieku dopiero przed zakupem, bez atrap reklam i sklepu na urządzeniu
 
 ## #18 Play Age Signals (Brazylia, ECA Digital): moduł wieku i blokada zakupów dla nieletnich — [x] zrobione (1.8.0, 2026-12-23)
 

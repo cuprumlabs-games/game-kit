@@ -12,6 +12,10 @@
  *   → under 18 / supervised: non-personalized ads (npa), AdMob tagForChildDirectedTreatment (0-12)
  *     or tagForUnderAgeOfConsent (13-17), maxAdContentRating; rewarded ads stay available.
  *
+ * On a device the browser mock is never used: without AdMob (plugin missing, init failed)
+ * interstitials are skipped and rewarded() resolves false, so no reward is given for an ad
+ * that was not shown. init() is retried on the next ad request.
+ *
  * config = {
  *   android: { interstitial, rewarded }, ios?: {...},
  *   testing: boolean,                 // Google test ads (build with ADS_TESTING=false for release)
@@ -20,8 +24,10 @@
  */
 
 import { trackAgePolicy } from './age.js';
+import { isNativeApp } from './iap.js';
 
-export function createAds({ config, save, t = (k) => k, age = null }) {
+export function createAds({ config, save, t = (k) => k, age = null, native = isNativeApp }) {
+  const onDevice = () => (typeof native === 'function' ? native() : !!native);
   const ageTrack = trackAgePolicy(age); // applied at once / as soon as the Promise settles, init() not needed
   const adOptions = (adId) => ({ adId, isTesting: config.testing, ...(ageTrack.current.admob?.npa ? { npa: true } : {}) });
 
@@ -80,24 +86,39 @@ export function createAds({ config, save, t = (k) => k, age = null }) {
     privacy() { return this.plugin.showPrivacyOptionsForm(); }
   };
 
-  let impl = Mock;
+  const NoAds = {
+    async interstitial() { return false; },
+    async rewarded() { return false; },
+    async privacy() {}
+  };
+
+  let impl = onDevice() ? NoAds : Mock;
+  let initRun = null;
   const d = () => save.data;
 
+  async function doInit() {
+    await ageTrack.ready; // AdMob tags are set once in initialize(), so wait for the (silent) signal here
+    const cap = globalThis.Capacitor;
+    const plugin = cap?.Plugins?.AdMob;
+    const platform = cap?.getPlatform?.();
+    if (!plugin || !config[platform]) { if (onDevice()) console.warn('AdMob unavailable on device', { plugin: !!plugin, platform }); return; }
+    try { await AdMob.init(plugin, platform); impl = AdMob; } catch (e) { console.warn('AdMob init failed', e); }
+  }
+  // One init at a time; on a device a failed init is retried before the next ad
+  // instead of falling back to the mock.
+  const init = () => (initRun = initRun || doInit().finally(() => { initRun = null; }));
+  const ensure = async () => { if (impl === NoAds) await init(); };
+
   return {
-    async init() {
-      await ageTrack.ready; // AdMob tags are set once in initialize(), so wait for the signal here
-      const cap = globalThis.Capacitor;
-      const plugin = cap?.Plugins?.AdMob;
-      const platform = cap?.getPlatform?.();
-      if (!plugin || !config[platform]) return;
-      try { await AdMob.init(plugin, platform); impl = AdMob; } catch (e) { console.warn('AdMob init failed', e); }
-    },
+    init,
     /** Paced so ads never feel spammy; skipped after "remove ads". */
     async maybeInterstitial() {
       if (d().noAds) return false;
       if (d().games < (config.interstitialFromGame ?? 3)) return false;
       if (d().games % (config.interstitialEveryGames ?? 2) !== 0) return false;
       if (Date.now() - d().lastInterstitial < (config.interstitialMinGapSec ?? 150) * 1000) return false;
+      await ensure();
+      if (impl === NoAds) return false;
       try {
         await impl.interstitial();
         d().lastInterstitial = Date.now();
@@ -106,9 +127,11 @@ export function createAds({ config, save, t = (k) => k, age = null }) {
       } catch (e) { console.warn('interstitial failed', e); return false; }
     },
     /** Rewarded ads stay available after "remove ads": they're the player's choice. */
-    async rewarded() { try { return await impl.rewarded(); } catch { return false; } },
+    async rewarded() { await ensure(); try { return await impl.rewarded(); } catch { return false; } },
     privacy() { return impl.privacy(); },
     get isMock() { return impl === Mock; },
+    /** True on a device while AdMob is not working (rewarded() resolves false). */
+    get unavailable() { return impl === NoAds; },
     /** Current age policy (see game-kit/age): set at once for a plain value, after the Promise settles otherwise. */
     get agePolicy() { return ageTrack.current; },
     /** Resolves with the final age policy. */

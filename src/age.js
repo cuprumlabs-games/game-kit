@@ -154,17 +154,40 @@ export function toAgePolicy(value) {
  */
 export function trackAgePolicy(age = null) {
   let policy = toAgePolicy(null);
+  let signal = null;
+  const take = (value) => {
+    signal = value && typeof value === 'object' && 'status' in value ? value : signal;
+    policy = toAgePolicy(value);
+    return policy;
+  };
   let ready;
   if (typeof age?.then === 'function') {
-    ready = Promise.resolve(age).then(
-      (value) => (policy = toAgePolicy(value)),
-      () => (policy = toAgePolicy(null))
-    );
+    ready = Promise.resolve(age).then(take, () => take(null));
   } else {
-    policy = toAgePolicy(age);
+    take(age);
     ready = Promise.resolve(policy);
   }
-  return { get current() { return policy; }, ready };
+  return {
+    get current() { return policy; },
+    /** The last raw signal (null when a policy or nothing was passed). */
+    get signal() { return signal; },
+    ready,
+    /** Replaces the policy with a newer signal (e.g. after the Play prompt). */
+    async update(next) {
+      try { return take(await next); } catch { return policy; }
+    }
+  };
+}
+
+/**
+ * Pure: should the store ask Play again, this time with its prompt, before a purchase?
+ * True for a native Android signal that is not SHARED. A silent check cannot tell
+ * "not asked yet" from "declined", so the store asks at most once per app session.
+ * False for UNAVAILABLE (browser, iOS, no plugin) and when nothing was passed.
+ */
+export function ageNeedsPrompt(signal) {
+  if (!signal || typeof signal !== 'object' || !('status' in signal)) return false;
+  return signal.status !== AGE_STATUS.SHARED && signal.status !== AGE_STATUS.UNAVAILABLE;
 }
 
 /** Pure: should native code be asked at all? Android + native only. */
@@ -178,10 +201,13 @@ export function shouldQueryAgeSignals(cap) {
 /**
  * Reads the age signal from the native "AgeSignals" Capacitor plugin.
  * Never throws; on browser/iOS/missing plugin/error/timeout the range is null.
- * options: { plugin, capacitor, timeoutMs = 8000, prompt = true }
+ * options: { plugin, capacitor, timeoutMs = 8000, prompt = false }
  *   prompt – pass the Activity so Play may show its own age-sharing prompt when required.
+ *            Off by default: at startup the game reads the age silently, and the store asks
+ *            with the prompt only right before a purchase (createStore does that by itself).
+ *            A prompt at startup also recreated the Activity and broke the AdMob bridge (1.8.0).
  */
-export async function getAgeSignal({ plugin, capacitor = globalThis.Capacitor, timeoutMs = 8000, prompt = true } = {}) {
+export async function getAgeSignal({ plugin, capacitor = globalThis.Capacitor, timeoutMs = 8000, prompt = false } = {}) {
   if (!plugin && !shouldQueryAgeSignals(capacitor)) return noAgeSignal(AGE_STATUS.UNAVAILABLE);
   const p = plugin || capacitor?.Plugins?.AgeSignals;
   if (!p || typeof p.check !== 'function') return noAgeSignal(AGE_STATUS.UNAVAILABLE);
