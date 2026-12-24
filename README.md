@@ -88,9 +88,9 @@ Od Androida 15 (`targetSdk` ≥ 35) gra jest rysowana pod paskiem stanu, wcięci
 - **Samouczek**: dymek sam omija paski (domyślne `safeTop`/`safeBottom` = 12 px + margines).
 - **Android** (raz w każdej grze, potem `npx cap sync android`):
   ```bash
-  node node_modules/game-kit/tools/install-edge-to-edge.mjs   # [androidDir=android] [--bg '#0d0a24']
+  node node_modules/game-kit/tools/install-edge-to-edge.mjs   # [androidDir=android] [--bg '#0d0a24'] [--style light|dark|auto]
   ```
-  `EdgeToEdge.enable` z przezroczystymi paskami i jasnymi ikonami w `MainActivity`, usunięcie wycofanych atrybutów pasków z `styles.xml`, `windowBackground` w kolorze gry, `android:appCategory="game"` (Android 16 zostawia grom blokadę orientacji na tabletach), `SystemBars.style = "DARK"` w `capacitor.config.json`, `viewport-fit=cover` w `index.html`.
+  `EdgeToEdge.enable` z przezroczystymi paskami w `MainActivity` (od 1.11.1 `--style`: `dark` = jasne ikony, `light` = ciemne ikony dla jasnych gier jak Pixgrid i Screwtopia, domyślne `auto` wybiera z jasności koloru tła, próg 0.5; ponowne uruchomienie przełącza styl bez dublowania), usunięcie wycofanych atrybutów pasków z `styles.xml`, `windowBackground` w kolorze gry, `android:appCategory="game"` (Android 16 zostawia grom blokadę orientacji na tabletach), `SystemBars.style = "DARK"`/`"LIGHT"` w `capacitor.config.json`, `viewport-fit=cover` w `index.html`.
 - **Czego nie zmienimy**: wywołania wycofanych API w Google Mobile Ads, Unity Ads, `core-splashscreen` i w samym `androidx.activity.EdgeToEdge` (na API < 35). Capacitor 8 i nasz kod natywny ich nie używają. Nie dodawaj `@capacitor/status-bar` (jego `setBackgroundColor` nic nie robi na Androidzie 15+).
 - **Sprawdzenie**: `npm run screens:edge -- --playwright <ścieżka>/node_modules/playwright` robi zrzuty z symulowanymi paskami (`docs/screens/`) i kończy się błędem, jeśli coś klikalnego wchodzi pod pasek. Na emulatorze API 35: wycięcie (Opcje programisty), gesty i 3 przyciski.
 
@@ -456,6 +456,6 @@ Szablon [`templates/android.yml`](templates/android.yml) używa `actions/upload-
 
 ## Wersjonowanie
 
-Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.11.0`).
+Zmiany łamiące API → nowa wersja główna (`v2.0.0`). Gry przypinają zależność do archiwum commita (`https://github.com/cuprumlabs-games/game-kit/archive/<commit>.tar.gz`) i aktualizują ją świadomie (obecnie `1.11.1`).
 
 Snapblok ma na razie własną kopię tych modułów (nie zmieniamy działającej gry przed publikacją). Po wydaniu przejdzie na `game-kit`.

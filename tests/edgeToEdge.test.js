@@ -9,7 +9,8 @@ import {
 import * as kit from '../src/index.js';
 import {
   patchMainActivity, patchAppGradle, patchStyles, patchManifest, patchCapacitorConfig,
-  installEdgeToEdge, colorsXml, toAndroidXmlColor, parseArgs, ENABLE_CALL, ACTIVITY_DEP
+  installEdgeToEdge, colorsXml, toAndroidXmlColor, parseArgs, ENABLE_CALL, ENABLE_CALL_LIGHT, ACTIVITY_DEP,
+  colorLuma, resolveBarStyle, enableCall
 } from '../tools/install-edge-to-edge.mjs';
 import { PROFILES } from '../tools/screens-edge-to-edge.mjs';
 import { installAgeSignals } from '../tools/install-age-signals.mjs';
@@ -258,6 +259,131 @@ test('installEdgeToEdge patches a Capacitor project (together with install-age-s
   }
 });
 
+// --- bar style (light / dark / auto)
+
+test('resolveBarStyle: auto from background luma (Pixgrid light, Snapblok dark), explicit styles, errors', () => {
+  assert.equal(resolveBarStyle('auto', '#f6f2ea'), 'light'); // Pixgrid
+  assert.equal(resolveBarStyle('auto', '#0d0a24'), 'dark'); // Snapblok
+  assert.equal(resolveBarStyle(undefined, '#ffffff'), 'light');
+  assert.equal(resolveBarStyle('auto', '#170f38cc'), 'dark'); // alpha ignored
+  assert.equal(resolveBarStyle('auto'), 'dark'); // DEFAULT_BACKGROUND
+  assert.equal(resolveBarStyle('light', '#000000'), 'light');
+  assert.equal(resolveBarStyle('dark', '#ffffff'), 'dark');
+  assert.ok(colorLuma('#808080') > 0.5 && colorLuma('#7f7f7f') < 0.5);
+  assert.ok(Math.abs(colorLuma('#ffffff') - 1) < 1e-9 && colorLuma('#000000') === 0);
+  assert.throws(() => resolveBarStyle('sepia', '#ffffff'), /light, dark or auto/);
+  assert.throws(() => resolveBarStyle('auto', 'white'), /#rrggbb/);
+  assert.equal(enableCall('dark'), ENABLE_CALL);
+  assert.equal(ENABLE_CALL_LIGHT, 'EdgeToEdge.enable(this, SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT), SystemBarStyle.light(Color.TRANSPARENT, 0x801b1b1b));');
+  assert.throws(() => enableCall('auto'), /light or dark/);
+
+  assert.equal(parseArgs(['--style', 'light']).style, 'light');
+  assert.equal(parseArgs(['--style=dark', 'a']).style, 'dark');
+  assert.equal(parseArgs([]).style, 'auto');
+  assert.throws(() => parseArgs(['--style']), /--style must be/);
+  assert.throws(() => parseArgs(['--style=blue']), /--style= must be/);
+});
+
+test('patchMainActivity: light style, switching back and forth without duplicates, custom calls left alone', () => {
+  const light = patchMainActivity(MAIN, 'light');
+  assert.equal(light.changed, true);
+  assert.equal(light.text.split(ENABLE_CALL_LIGHT).length, 2);
+  assert.equal(patchMainActivity(light.text, 'light').changed, false);
+
+  const dark = patchMainActivity(light.text, 'dark');
+  assert.equal(dark.changed, true);
+  assert.equal(dark.text.split(ENABLE_CALL).length, 2);
+  assert.doesNotMatch(dark.text, /SystemBarStyle\.light/);
+  assert.equal((dark.text.match(/EdgeToEdge\.enable\(/g) || []).length, 1);
+  assert.equal(patchMainActivity(dark.text, 'light').text, light.text);
+
+  // hand-written Pixgrid-style fix with other args is switched too (single line, our shape)
+  const pixgrid = MAIN.replace('BridgeActivity {}', 'BridgeActivity {\n  public void onCreate(android.os.Bundle b) {\n    super.onCreate(b);\n    EdgeToEdge.enable(this, SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT), SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT));\n  }\n}');
+  const fixed = patchMainActivity(pixgrid, 'light');
+  assert.equal(fixed.changed, true);
+  assert.equal(fixed.text.split(ENABLE_CALL_LIGHT).length, 2);
+  assert.match(fixed.text, /import androidx\.activity\.SystemBarStyle;/);
+
+  // custom call (other shape) and duplicate calls: warning, no edit
+  const custom = MAIN.replace('BridgeActivity {}', 'BridgeActivity {\n  public void onCreate(android.os.Bundle b) {\n    super.onCreate(b);\n    EdgeToEdge.enable(this);\n  }\n}');
+  const c = patchMainActivity(custom, 'light');
+  assert.equal(c.changed, false);
+  assert.match(c.warnings[0], /custom EdgeToEdge\.enable/);
+  const twice = light.text.replace(ENABLE_CALL_LIGHT, `${ENABLE_CALL_LIGHT}\n        ${ENABLE_CALL}`);
+  const t = patchMainActivity(twice, 'light');
+  assert.equal(t.changed, false);
+  assert.match(t.warnings[0], /called 2 times/);
+});
+
+test('patchCapacitorConfig: explicit style sets LIGHT / DARK and switches, warns when replacing DEFAULT', () => {
+  const light = patchCapacitorConfig({ plugins: { SystemBars: { style: 'DARK' } } }, 'light');
+  assert.equal(light.changed, true);
+  assert.equal(light.config.plugins.SystemBars.style, 'LIGHT');
+  assert.deepEqual(light.warnings, []);
+  assert.equal(patchCapacitorConfig(light.config, 'light').changed, false);
+  assert.equal(patchCapacitorConfig(light.config, 'dark').config.plugins.SystemBars.style, 'DARK');
+  const def = patchCapacitorConfig({ plugins: { SystemBars: { style: 'DEFAULT' } } }, 'dark');
+  assert.equal(def.config.plugins.SystemBars.style, 'DARK');
+  assert.match(def.warnings[0], /"DEFAULT" replaced/);
+  assert.throws(() => patchCapacitorConfig({}, 'auto'), /light or dark/);
+});
+
+function makeProject(prefix, capConfig) {
+  const project = mkdtempSync(join(tmpdir(), prefix));
+  const android = join(project, 'android');
+  const javaDir = join(android, 'app', 'src', 'main', 'java', 'pl', 'cuprumlabs', 'demo');
+  const resDir = join(android, 'app', 'src', 'main', 'res', 'values');
+  mkdirSync(javaDir, { recursive: true });
+  mkdirSync(resDir, { recursive: true });
+  writeFileSync(join(javaDir, 'MainActivity.java'), MAIN);
+  writeFileSync(join(android, 'app', 'build.gradle'), "dependencies {\n    implementation 'x:y:1'\n}\n");
+  writeFileSync(join(resDir, 'styles.xml'), CAP_STYLES);
+  writeFileSync(join(android, 'app', 'src', 'main', 'AndroidManifest.xml'), '<manifest>\n    <application android:label="x">\n    </application>\n</manifest>\n');
+  writeFileSync(join(project, 'capacitor.config.json'), JSON.stringify(capConfig));
+  writeFileSync(join(project, 'index.html'), '<head>\n<meta name="viewport" content="width=device-width,initial-scale=1">\n</head>\n');
+  return { project, android, main: join(javaDir, 'MainActivity.java'), cap: join(project, 'capacitor.config.json') };
+}
+
+test('installEdgeToEdge: auto picks light for Pixgrid #f6f2ea, re-run with --style dark switches, idempotent', () => {
+  const p = makeProject('gk-e2e-light-', { appId: 'pl.cuprumlabs.pixgrid', android: { backgroundColor: '#f6f2ea' } });
+  try {
+    const res = installEdgeToEdge({ androidDir: p.android, log: () => {} });
+    assert.equal(res.style, 'light');
+    assert.deepEqual(res.warnings, []);
+    let act = readFileSync(p.main, 'utf8');
+    assert.equal(act.split(ENABLE_CALL_LIGHT).length, 2);
+    assert.equal(JSON.parse(readFileSync(p.cap, 'utf8')).plugins.SystemBars.style, 'LIGHT');
+
+    const again = [];
+    installEdgeToEdge({ androidDir: p.android, log: (m) => again.push(m) });
+    assert.equal(readFileSync(p.main, 'utf8'), act);
+    assert.ok(!again.some((l) => l.startsWith('✔ updated')), again.join('\n'));
+
+    assert.equal(installEdgeToEdge({ androidDir: p.android, style: 'dark', log: () => {} }).style, 'dark');
+    act = readFileSync(p.main, 'utf8');
+    assert.equal(act.split(ENABLE_CALL).length, 2);
+    assert.equal((act.match(/EdgeToEdge\.enable\(/g) || []).length, 1);
+    assert.equal(JSON.parse(readFileSync(p.cap, 'utf8')).plugins.SystemBars.style, 'DARK');
+
+    // --bg overrides the config color for auto; Snapblok's #0d0a24 → dark
+    assert.equal(installEdgeToEdge({ androidDir: p.android, background: '#0d0a24', log: () => {} }).style, 'dark');
+    assert.equal(installEdgeToEdge({ androidDir: p.android, background: '#ffffff', log: () => {} }).style, 'light');
+    assert.equal(readFileSync(p.main, 'utf8').split(ENABLE_CALL_LIGHT).length, 2);
+  } finally {
+    rmSync(p.project, { recursive: true, force: true });
+  }
+});
+
+test('installEdgeToEdge: invalid color fails before anything is written', () => {
+  const p = makeProject('gk-e2e-bad-', { android: { backgroundColor: '#0d0a24' } });
+  try {
+    assert.throws(() => installEdgeToEdge({ androidDir: p.android, background: 'white', log: () => {} }), /#rrggbb/);
+    assert.equal(readFileSync(p.main, 'utf8'), MAIN);
+  } finally {
+    rmSync(p.project, { recursive: true, force: true });
+  }
+});
+
 test('installEdgeToEdge: missing android/ project', () => {
   assert.throws(() => installEdgeToEdge({ androidDir: join(tmpdir(), 'gk-missing-android'), log: () => {} }), /not found/);
 });
@@ -268,8 +394,8 @@ test('installEdgeToEdge: 8-digit CSS alpha -> Android #aarrggbb, values-* style 
   assert.match(colorsXml('#170f38cc'), /<color name="cl_window_background">#cc170f38<\/color>/);
   assert.throws(() => toAndroidXmlColor('red'), /#rrggbb/);
 
-  assert.deepEqual(parseArgs(['my-android', '--bg=#112233']), { androidDir: 'my-android', background: '#112233' });
-  assert.deepEqual(parseArgs(['--bg', '#112233', 'my-android']), { androidDir: 'my-android', background: '#112233' });
+  assert.deepEqual(parseArgs(['my-android', '--bg=#112233']), { androidDir: 'my-android', background: '#112233', style: 'auto' });
+  assert.deepEqual(parseArgs(['--bg', '#112233', 'my-android']), { androidDir: 'my-android', background: '#112233', style: 'auto' });
   assert.throws(() => parseArgs(['--bg']), /--bg requires/);
   assert.throws(() => parseArgs(['--bg', '--other']), /--bg requires/);
   assert.throws(() => parseArgs(['--bg=']), /--bg= requires/);

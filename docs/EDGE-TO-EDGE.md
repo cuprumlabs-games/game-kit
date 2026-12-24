@@ -26,15 +26,30 @@ W obu przypadkach `max(env(), var(--safe-area-inset-*))` daje poprawną wartoś�
 ```bash
 node node_modules/game-kit/tools/install-edge-to-edge.mjs            # android/ obok package.json
 node node_modules/game-kit/tools/install-edge-to-edge.mjs android --bg '#170f38'
+node node_modules/game-kit/tools/install-edge-to-edge.mjs --style light   # jasna gra: ciemne ikony
 npm run build && npx cap sync android
 ```
 
-Można go uruchamiać wiele razy. Robi:
-1. `MainActivity.java`: `EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))` zaraz po `super.onCreate` (po `setContentView` z `BridgeActivity`, więc motyw go nie nadpisze). Dzięki temu Android 10–14 wygląda jak 15+: przezroczyste paski i jasne ikony na ciemnej grze. Jednolinijkowe wywołania wycofanych API (`setStatusBarColor`, `setNavigationBarColor`, `setDecorFitsSystemWindows`, `layoutInDisplayCutoutMode`, `SYSTEM_UI_FLAG_*`, `FLAG_TRANSLUCENT_*`, `FLAG_LAYOUT_NO_LIMITS`) zakomentowuje, o pozostałych wypisuje ostrzeżenie z numerem linii. Działa razem z `install-age-signals.mjs` (`registerPlugin` przed `super.onCreate`, `EdgeToEdge` po).
+Można go uruchamiać wiele razy.
+
+### Styl pasków: `--style light|dark|auto` (od 1.11.1)
+
+| `--style` | Dla gier | `MainActivity` | `SystemBars.style` |
+|---|---|---|---|
+| `dark` | z ciemnym tłem (Snapblok `#0d0a24`, Hexpile) — jasne ikony | `SystemBarStyle.dark(Color.TRANSPARENT)` dla obu pasków | `"DARK"` |
+| `light` | z jasnym tłem (Pixgrid `#f6f2ea`, Screwtopia) — ciemne ikony | `SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)` dla paska stanu, `SystemBarStyle.light(Color.TRANSPARENT, 0x801b1b1b)` dla nawigacji | `"LIGHT"` |
+| `auto` (domyślnie) | wybiera `light` albo `dark` z koloru tła: `--bg`, a bez niego `android.backgroundColor` / `backgroundColor` z `capacitor.config.json` | | |
+
+`auto` liczy jasność (luma Rec. 601 na wartościach sRGB: `0.299·R + 0.587·G + 0.114·B`, kanał alfa pomijany). Powyżej 0.5 → `light`. Przy tle z gradientem albo obrazkiem, gdzie kolor tła nie oddaje tego, co jest pod paskami, podaj `--style` wprost.
+
+Ponowne uruchomienie z innym stylem podmienia wywołanie `EdgeToEdge.enable(this, SystemBarStyle…, SystemBarStyle…);` w miejscu (bez dublowania) i przełącza `SystemBars.style`. Wywołania w innej postaci (np. `EdgeToEdge.enable(this)` albo rozbite na kilka linii) i podwójne wywołania instalator zostawia i wypisuje ostrzeżenie z gotową linią do wklejenia. Inną wartość `SystemBars.style` (np. `DEFAULT`) zastępuje i też ostrzega.
+
+Kroki:
+1. `MainActivity.java`: `EdgeToEdge.enable(…)` w wybranym stylu (tabela wyżej) zaraz po `super.onCreate` (po `setContentView` z `BridgeActivity`, więc motyw go nie nadpisze). Dzięki temu Android 10–14 wygląda jak 15+: przezroczyste paski i ikony w kolorze pasującym do gry. Jednolinijkowe wywołania wycofanych API (`setStatusBarColor`, `setNavigationBarColor`, `setDecorFitsSystemWindows`, `layoutInDisplayCutoutMode`, `SYSTEM_UI_FLAG_*`, `FLAG_TRANSLUCENT_*`, `FLAG_LAYOUT_NO_LIMITS`) zakomentowuje, o pozostałych wypisuje ostrzeżenie z numerem linii. Działa razem z `install-age-signals.mjs` (`registerPlugin` przed `super.onCreate`, `EdgeToEdge` po).
 2. `app/build.gradle`: `implementation "androidx.activity:activity:$androidxActivityVersion"` (Capacitor ma tę bibliotekę jako `implementation`, więc gra jej nie widzi przy kompilacji).
 3. `res/values/styles.xml`: usuwa `android:statusBarColor`, `android:navigationBarColor`, `android:navigationBarDividerColor`, `android:windowTranslucentStatus/Navigation`, `android:windowLayoutInDisplayCutoutMode`, `android:windowOptOutEdgeToEdgeEnforcement`. W `AppTheme.NoActionBar` ustawia `android:windowBackground` na kolor gry (`res/values/game_kit_edge_to_edge.xml`, kolor z `capacitor.config.json` → `android.backgroundColor` albo `--bg`). Ten kolor widać pod paskami, gdy Capacitor dodaje padding (stary WebView). Wcześniej był tam biały albo czarny kolor motywu DayNight.
 4. `AndroidManifest.xml`: `android:appCategory="game"` w `<application>`. Ostrzega przy `android:resizeableActivity="false"`.
-5. `capacitor.config.json`: `plugins.SystemBars.style = "DARK"` (jasne ikony; domyślne `DEFAULT` w jasnym motywie telefonu dawało ciemne ikony na ciemnej grze) i `initialViewportFitValueHint = "cover"` (bez przeskoku układu przy starcie). Własnych wartości nie nadpisuje. Ostrzega przy `insetsHandling: "disable"`.
+5. `capacitor.config.json`: `plugins.SystemBars.style = "DARK"` albo `"LIGHT"` zgodnie ze stylem (domyślne `DEFAULT` zależy od motywu telefonu, więc ikony mogły zlewać się z grą) i `initialViewportFitValueHint = "cover"` (bez przeskoku układu przy starcie). Pozostałych własnych wartości nie nadpisuje. Ostrzega przy `insetsHandling: "disable"`.
 6. `index.html`: dopisuje `viewport-fit=cover` do `<meta name="viewport">`.
 
 ## Czego nie da się zmienić (biblioteki zewnętrzne)
@@ -61,4 +76,4 @@ W szczegółach zalecenia Play Console wypisuje klasy, które wywołują wycofan
 
 - `npm test` w game-kit: CSS, `game-kit/insets`, instalator na przykładowym projekcie (`tests/edgeToEdge.test.js`), dymek samouczka (`tests/tutorial.test.js`).
 - Zrzuty i automatyczna kontrola: `node tools/screens-edge-to-edge.mjs --playwright <ścieżka do node_modules/playwright>` (Chromium, symulowane paski: gesty + punch-hole, 3 przyciski + notch, poziomo z wcięciem). Wyniki w `docs/screens/`. To **nie** emulator, tylko te same zmienne `--cl-inset-*`, których używa CSS.
-- Na emulatorze API 35 (w każdej grze po wdrożeniu): Opcje programisty → „Wycięcie w ekranie” (punch-hole, wysokie), Ustawienia → System → Nawigacja (gesty / 3 przyciski), obrót na tablecie API 36. Pauza, monety, „Zamknij” w sklepie i przyciski na dole nie mogą wchodzić pod paski, a ikony paska stanu mają być jasne.
+- Na emulatorze API 35 (w każdej grze po wdrożeniu): Opcje programisty → „Wycięcie w ekranie” (punch-hole, wysokie), Ustawienia → System → Nawigacja (gesty / 3 przyciski), obrót na tablecie API 36. Pauza, monety, „Zamknij” w sklepie i przyciski na dole nie mogą wchodzić pod paski, a ikony paska stanu mają być jasne na ciemnej grze i ciemne na jasnej.
