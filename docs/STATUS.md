@@ -14,6 +14,16 @@
 - [x] 1.9.3 – stan reklam w telemetrii (`ads_state`) i alert Telegram, gdy reklamy nie działają (zgłoszenie #24)
 - [x] 1.10.0 – wspólny test reklam na emulatorze `release-smoke` (zgłoszenie #25)
 - [x] 1.11.0 – wyświetlanie bez ramki (edge-to-edge, Android 15+) i bezpieczne marginesy (zgłoszenie #31)
+- [x] 1.11.1 – `install-edge-to-edge --style light|dark|auto`: ciemne ikony pasków dla jasnych gier (zgłoszenie #34)
+
+## #34 install-edge-to-edge: jasne gry (ciemne ikony pasków) — [x] zrobione (1.11.1, 2026-12-24)
+
+Zrobione:
+- `tools/install-edge-to-edge.mjs`: opcja `--style light|dark|auto` (domyślnie `auto`: luma Rec. 601 koloru `--bg` / `android.backgroundColor` > 0.5 → `light`). `light` wpisuje `SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)` (pasek stanu) i `SystemBarStyle.light(Color.TRANSPARENT, 0x801b1b1b)` (nawigacja) oraz `SystemBars.style = "LIGHT"`. Ponowne uruchomienie z innym stylem podmienia wywołanie w miejscu, bez dublowania; nietypowe lub podwójne wywołania tylko z ostrzeżeniem.
+- Testy: Pixgrid `#f6f2ea` → light, Snapblok `#0d0a24` → dark, przełączanie light ↔ dark w `MainActivity` i `capacitor.config.json`, idempotencja, `parseArgs --style`. `npm test`: 206 ok, 1 pominięty (kompilacja Javy bez JDK).
+- README, `docs/EDGE-TO-EDGE.md` (tabela stylów), CHANGELOG, wersja 1.11.1.
+
+Zostało (osobne zadania w grach): podbić game-kit w Pixgrid i Screwtopii, uruchomić instalator (tryb `auto` albo `--style light`), przejrzeć diff i sprawdzić ikony na emulatorze w jasnym i ciemnym motywie telefonu. Kompilacja `0x801b1b1b` w Javie niesprawdzona tu (brak JDK), to poprawny literał `int`.
 
 ## #31 Android 15: edge-to-edge i bezpieczne marginesy — [x] zrobione (1.11.0, 2026-12-23)
 

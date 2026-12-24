@@ -2,10 +2,14 @@
 /**
  * Edge-to-edge for Android 15+ (targetSdk 35/36) in a game's Capacitor project. Idempotent.
  *
- *   node node_modules/game-kit/tools/install-edge-to-edge.mjs [androidDir=android] [--bg #0d0a24]
+ *   node node_modules/game-kit/tools/install-edge-to-edge.mjs [androidDir=android] [--bg #0d0a24] [--style light|dark|auto]
+ *
+ * --style (default auto): bar icon style. `dark` = light icons for dark games, `light` = dark icons for
+ * light games (Pixgrid, Screwtopia). `auto` picks from the background color (--bg / android.backgroundColor):
+ * luma > 0.5 → light. Re-running with another style switches it in place (no duplicate calls).
  *
  * What it does (androidDir = android/, project root = its parent):
- *  1. MainActivity.java: `EdgeToEdge.enable(this, SystemBarStyle.dark(TRANSPARENT), …)` right after
+ *  1. MainActivity.java: `EdgeToEdge.enable(this, SystemBarStyle.dark|light(TRANSPARENT…), …)` right after
  *     super.onCreate (same look on Android 10–14 as on 15+), comments out single-line calls of the
  *     APIs deprecated in Android 15 (setStatusBarColor, setNavigationBarColor, setDecorFitsSystemWindows,
  *     layoutInDisplayCutoutMode, SYSTEM_UI_FLAG_*, FLAG_TRANSLUCENT_*) and warns about the rest.
@@ -16,7 +20,7 @@
  *     bars while Capacitor pads the WebView on WebView < 140).
  *  4. AndroidManifest.xml: android:appCategory="game" (Android 16 keeps orientation/resize limits
  *     for games on screens >= 600 dp) and warns about android:resizeableActivity="false".
- *  5. capacitor.config.json: SystemBars.style "DARK" (light icons on our dark games) and
+ *  5. capacitor.config.json: SystemBars.style "DARK" / "LIGHT" (matching --style) and
  *     initialViewportFitValueHint "cover"; warns if insetsHandling is "disable".
  *  6. index.html: viewport-fit=cover in the viewport meta tag (env(safe-area-inset-*) needs it).
  */
@@ -28,6 +32,11 @@ import { patchViewportMeta } from '../src/insets.js';
 export const DEFAULT_BACKGROUND = '#0d0a24';
 export const ACTIVITY_DEP = 'implementation "androidx.activity:activity:$androidxActivityVersion"';
 export const ENABLE_CALL = 'EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));';
+/** Light game background → dark icons; translucent scrim behind the 3-button navigation (like the platform default). */
+export const ENABLE_CALL_LIGHT = 'EdgeToEdge.enable(this, SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT), SystemBarStyle.light(Color.TRANSPARENT, 0x801b1b1b));';
+export const BAR_STYLES = ['light', 'dark', 'auto'];
+/** Luma above which `auto` picks the light style (dark icons). */
+export const LUMA_THRESHOLD = 0.5;
 const BG_COLOR_NAME = 'cl_window_background';
 const COLORS_REL = join('app', 'src', 'main', 'res', 'values', 'game_kit_edge_to_edge.xml');
 
@@ -43,6 +52,31 @@ export const DEPRECATED_THEME_ITEMS = [
   'android:windowTranslucentStatus', 'android:windowTranslucentNavigation',
   'android:windowLayoutInDisplayCutoutMode', 'android:windowOptOutEdgeToEdgeEnforcement'
 ];
+
+/** Perceived brightness 0..1 of #rrggbb / #rrggbbaa (Rec. 601 luma on sRGB values; alpha ignored). */
+export function colorLuma(bg) {
+  if (typeof bg !== 'string' || !/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(bg)) {
+    throw new Error(`background color must be #rrggbb or #rrggbbaa, got "${bg}"`);
+  }
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16) / 255);
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/** 'light' | 'dark' from --style and the background color (`auto`: luma > LUMA_THRESHOLD → light). */
+export function resolveBarStyle(style = 'auto', bg = DEFAULT_BACKGROUND) {
+  if (!BAR_STYLES.includes(style)) throw new Error(`--style must be light, dark or auto, got "${style}"`);
+  if (style !== 'auto') return style;
+  return colorLuma(bg) > LUMA_THRESHOLD ? 'light' : 'dark';
+}
+
+export function enableCall(style = 'dark') {
+  if (style === 'light') return ENABLE_CALL_LIGHT;
+  if (style === 'dark') return ENABLE_CALL;
+  throw new Error(`bar style must be light or dark, got "${style}"`);
+}
+
+/** A single-line EdgeToEdge.enable(this, SystemBarStyle…, SystemBarStyle…) call we may switch. */
+const OWN_ENABLE_RE = /EdgeToEdge\.enable\(\s*this\s*,\s*SystemBarStyle\.(?:dark|light)\([^;\n]*\)\s*\)\s*;/g;
 
 const IMPORTS = ['android.graphics.Color', 'androidx.activity.EdgeToEdge', 'androidx.activity.SystemBarStyle'];
 
@@ -60,7 +94,8 @@ function addImports(text, classes) {
  * MainActivity.java: enables edge-to-edge after super.onCreate and comments out single-line calls of
  * deprecated APIs. Returns `{ text, changed, warnings }`.
  */
-export function patchMainActivity(text) {
+export function patchMainActivity(text, style = 'dark') {
+  const call = enableCall(style);
   const warnings = [];
   let out = text;
   let changed = false;
@@ -79,12 +114,27 @@ export function patchMainActivity(text) {
   }
   out = lines.join('\n');
 
-  if (!/EdgeToEdge\.enable\(/.test(out)) {
+  const enables = (out.match(/EdgeToEdge\.enable\(/g) || []).length;
+  if (enables > 1) {
+    warnings.push(`MainActivity.java: EdgeToEdge.enable is called ${enables} times, keep one (${call})`);
+  } else if (enables === 1) {
+    const own = out.match(OWN_ENABLE_RE);
+    if (own) {
+      if (own[0] !== call) {
+        out = out.replace(OWN_ENABLE_RE, call);
+        out = addImports(out, IMPORTS);
+        changed = true;
+      }
+    } else {
+      warnings.push(`MainActivity.java: custom EdgeToEdge.enable call left as is; for ${style} bars use: ${call}`);
+    }
+  }
+  if (!enables) {
     out = addImports(out, IMPORTS);
     const superCall = /^([ \t]*)super\.onCreate\([^)]*\);[^\n]*\n/m.exec(out);
     if (superCall) {
       const at = superCall.index + superCall[0].length;
-      out = `${out.slice(0, at)}${superCall[1]}${ENABLE_CALL}\n${out.slice(at)}`;
+      out = `${out.slice(0, at)}${superCall[1]}${call}\n${out.slice(at)}`;
     } else {
       const cls = /(class\s+MainActivity\s+extends\s+BridgeActivity\s*\{)([ \t]*\}?)/.exec(out);
       if (!cls) throw new Error('MainActivity.java: "class MainActivity extends BridgeActivity {" not found, add EdgeToEdge.enable by hand');
@@ -93,7 +143,7 @@ export function patchMainActivity(text) {
         '    @Override',
         '    public void onCreate(android.os.Bundle savedInstanceState) {',
         '        super.onCreate(savedInstanceState);',
-        `        ${ENABLE_CALL}`,
+        `        ${call}`,
         '    }',
         ''
       ].join('\n');
@@ -169,14 +219,28 @@ export function patchManifest(text) {
   return { text: out, changed: out !== text, warnings };
 }
 
-/** capacitor.config.json (object): SystemBars.style DARK + initialViewportFitValueHint cover. */
-export function patchCapacitorConfig(config) {
+/**
+ * capacitor.config.json (object): SystemBars.style + initialViewportFitValueHint cover.
+ * Without `style` an existing SystemBars.style is kept (missing → DARK); with 'light' / 'dark' it is set
+ * to LIGHT / DARK so a re-run with another style switches it.
+ */
+export function patchCapacitorConfig(config, style) {
   const warnings = [];
   const next = structuredClone(config || {});
   next.plugins ||= {};
   const bars = (next.plugins.SystemBars ||= {});
   let changed = false;
-  if (!bars.style) { bars.style = 'DARK'; changed = true; }
+  if (style) {
+    if (style !== 'light' && style !== 'dark') throw new Error(`bar style must be light or dark, got "${style}"`);
+    const want = style.toUpperCase();
+    if (bars.style !== want) {
+      if (bars.style && !['DARK', 'LIGHT'].includes(bars.style)) {
+        warnings.push(`capacitor.config.json: SystemBars.style "${bars.style}" replaced with "${want}".`);
+      }
+      bars.style = want;
+      changed = true;
+    }
+  } else if (!bars.style) { bars.style = 'DARK'; changed = true; }
   if (!bars.initialViewportFitValueHint) { bars.initialViewportFitValueHint = 'cover'; changed = true; }
   if (bars.insetsHandling === 'disable') {
     warnings.push('capacitor.config.json: SystemBars.insetsHandling "disable" turns off the safe-area handling; use "css" (default) or "native".');
@@ -213,31 +277,34 @@ function findStylesFiles(resDir) {
   return dirs.map((d) => ({ dir: d, path: join(resDir, d, 'styles.xml') })).filter((x) => existsSync(x.path));
 }
 
-export function installEdgeToEdge({ androidDir = 'android', background, log = console.log } = {}) {
+export function installEdgeToEdge({ androidDir = 'android', background, style = 'auto', log = console.log } = {}) {
   const root = resolve(androidDir);
   const project = dirname(root);
   const warnings = [];
   const appGradle = join(root, 'app', 'build.gradle');
   if (!existsSync(appGradle)) throw new Error(`${appGradle} not found (run "npx cap add android" first)`);
 
+  const capConfigPath = join(project, 'capacitor.config.json');
+  const capConfig = existsSync(capConfigPath) ? JSON.parse(readFileSync(capConfigPath, 'utf8')) : null;
+  const bg = background || capConfig?.android?.backgroundColor || capConfig?.backgroundColor || DEFAULT_BACKGROUND;
+  toAndroidXmlColor(bg); // validates before anything is written
+  const barStyle = resolveBarStyle(style, bg);
+  log(`· style   ${barStyle} bars (${barStyle === 'light' ? 'dark' : 'light'} icons)${style === 'auto' ? `, auto from ${bg}` : ''}`);
+
   const main = findFile(join(root, 'app', 'src', 'main', 'java'), 'MainActivity.java');
   if (!main) throw new Error('MainActivity.java not found, add EdgeToEdge.enable by hand (README: Edge-to-edge)');
-  patchFile(main, patchMainActivity, log, 'MainActivity.java (EdgeToEdge.enable)', warnings);
+  patchFile(main, (t) => patchMainActivity(t, barStyle), log, `MainActivity.java (EdgeToEdge.enable, ${barStyle})`, warnings);
   patchFile(appGradle, patchAppGradle, log, 'app/build.gradle (androidx.activity)', warnings);
 
-  const capConfigPath = join(project, 'capacitor.config.json');
-  let capConfig = null;
-  if (existsSync(capConfigPath)) {
-    capConfig = JSON.parse(readFileSync(capConfigPath, 'utf8'));
-    const res = patchCapacitorConfig(capConfig);
+  if (capConfig) {
+    const res = patchCapacitorConfig(capConfig, barStyle);
     if (res.changed) writeFileSync(capConfigPath, `${JSON.stringify(res.config, null, 2)}\n`);
     warnings.push(...res.warnings);
-    log(`${res.changed ? '✔ updated' : '· ok     '} capacitor.config.json (SystemBars)`);
+    log(`${res.changed ? '✔ updated' : '· ok     '} capacitor.config.json (SystemBars ${barStyle.toUpperCase()})`);
   } else {
-    warnings.push('capacitor.config.json not found: set plugins.SystemBars.style = "DARK" and initialViewportFitValueHint = "cover" by hand.');
+    warnings.push(`capacitor.config.json not found: set plugins.SystemBars.style = "${barStyle.toUpperCase()}" and initialViewportFitValueHint = "cover" by hand.`);
   }
 
-  const bg = background || capConfig?.android?.backgroundColor || capConfig?.backgroundColor || DEFAULT_BACKGROUND;
   const colorsText = colorsXml(bg);
   const colors = join(root, COLORS_REL);
   mkdirSync(dirname(colors), { recursive: true });
@@ -266,11 +333,15 @@ export function installEdgeToEdge({ androidDir = 'android', background, log = co
   }
 
   for (const w of warnings) log(`! ${w}`);
-  return { mainActivity: main, warnings };
+  return { mainActivity: main, style: barStyle, background: bg, warnings };
 }
 
 export function parseArgs(argv) {
-  const out = { androidDir: 'android', background: undefined };
+  const out = { androidDir: 'android', background: undefined, style: 'auto' };
+  const style = (val, flag) => {
+    if (!BAR_STYLES.includes(val)) throw new Error(`${flag} must be light, dark or auto (got "${val ?? ''}")`);
+    return val;
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--bg') {
@@ -282,6 +353,11 @@ export function parseArgs(argv) {
       const val = a.slice(5);
       if (!val) throw new Error('--bg= requires a color value (e.g. --bg=#0d0a24)');
       out.background = val;
+    } else if (a === '--style') {
+      out.style = style(argv[i + 1], '--style');
+      i += 1;
+    } else if (a.startsWith('--style=')) {
+      out.style = style(a.slice(8), '--style=');
     } else if (!a.startsWith('--')) {
       out.androidDir = a;
     }
