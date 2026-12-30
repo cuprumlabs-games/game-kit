@@ -298,3 +298,11 @@ select option { color: #000; }
 }
 
 #splash { position: fixed; inset: 0; background: #0d0a24; z-index: 30; }
+
+.ach-count:not(:empty) { margin-left: 8px; padding: 2px 8px; border-radius: 20px; color: #281343; background: var(--accent); }
+.achievements .product { flex: none; }
+.achievements .p-info { min-width: 0; gap: 5px; overflow-wrap: anywhere; }
+.achievements progress { width: 100%; accent-color: var(--accent); }
+.ach-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.ach-actions .btn { flex: 1 0 auto; max-width: 100%; }
+.btn.ach-menu { flex-direction: row; gap: 5px; }

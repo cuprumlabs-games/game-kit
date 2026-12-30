@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.0 (2026-12-30)
+- Wspólne osiągnięcia (#36) z progami, osobnym zapisem `achievements.v1` i zdarzeniem `achievement_unlock`.
+- Opcjonalny ekran w `createUI`, licznik nagród i powiadomienia w pięciu językach. Monety można odebrać bez reklamy lub podwoić za obejrzenie reklamy.
+
 ## 1.11.1 (2026-12-24)
 - **`install-edge-to-edge.mjs --style light|dark|auto` (zgłoszenie #34).** Dotąd instalator zawsze wpisywał `SystemBarStyle.dark(...)` i `SystemBars.style = "DARK"`, więc jasne gry (Pixgrid, Screwtopia) miały jasne ikony na jasnym tle. `light` → `SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)` dla paska stanu, `SystemBarStyle.light(Color.TRANSPARENT, 0x801b1b1b)` dla nawigacji i `SystemBars.style = "LIGHT"`. Domyślne `auto` wybiera styl z jasności koloru tła (`--bg` albo `android.backgroundColor`, luma > 0.5 → `light`): Pixgrid `#f6f2ea` → `light`, Snapblok `#0d0a24` → `dark`.
 - Ponowne uruchomienie z innym stylem podmienia wywołanie `EdgeToEdge.enable(this, SystemBarStyle…, SystemBarStyle…);` w miejscu i przełącza `SystemBars.style`, bez dublowania. Wywołania w innej postaci i podwójne wywołania zostają, z ostrzeżeniem. Zły kolor tła przerywa instalację, zanim cokolwiek zostanie zapisane.

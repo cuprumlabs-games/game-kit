@@ -15,6 +15,11 @@
 - [x] 1.10.0 – wspólny test reklam na emulatorze `release-smoke` (zgłoszenie #25)
 - [x] 1.11.0 – wyświetlanie bez ramki (edge-to-edge, Android 15+) i bezpieczne marginesy (zgłoszenie #31)
 - [x] 1.11.1 – `install-edge-to-edge --style light|dark|auto`: ciemne ikony pasków dla jasnych gier (zgłoszenie #34)
+- [x] 1.12.0 – osiągnięcia (#36, 2026-12-30)
+
+## #36 Osiągnięcia – zrobione w game-kit
+
+Dodano liczniki, progi, migrację zapisów, nagrody z opcjonalną reklamą, UI, telemetrię i testy. README zawiera 16 przykładowych definicji. Pozostało podpięcie modułu i testy na urządzeniach w osobnych zadaniach dla gier.
 
 ## #34 install-edge-to-edge: jasne gry (ciemne ikony pasków) — [x] zrobione (1.11.1, 2026-12-24)
 

@@ -5,6 +5,7 @@ Wspólne moduły gier Cuprum Labs, wydzielone ze [Snapbloka](https://github.com/
 | Moduł | Import | Co daje |
 |---|---|---|
 | save | `game-kit/save` | `createSave({ key, defaults })`: profil w localStorage, monety, dzienny prezent |
+| achievements | `game-kit/achievements` | liczniki, medale, sekretne cele i odbiór nagród |
 | i18n | `game-kit/i18n` | `createI18n({ dicts })`: PL/EN/DE/ES/PT-BR + wspólne teksty sklepu, ustawień i reklam (`src/strings.js`) |
 | ads | `game-kit/ads` | `createAds({ config, save, t, telemetry? })`: AdMob + RODO (UMP), pacing reklam, rewarded, mock w przeglądarce, stan reklam w telemetrii |
 | iap | `game-kit/iap` | `createStore({ products, keys, save })`: RevenueCat, consumable/non-consumable, przywracanie |
@@ -61,6 +62,59 @@ const updater = createUpdater({ ui, i18n, save });
 // po pokazaniu ekranu startowego (ui.showHome):
 updater.check(); // przy domyślnym autoCheck: true w createUI uruchamia się też automatycznie
 ```
+
+## Osiągnięcia (`game-kit/achievements`, od 1.12.0)
+
+Utwórz jedną instancję na grę. Przekaż jej profil gry `save` do wypłaty monet oraz opcjonalnie `ads` z `createAds` i `telemetry` z `createTelemetry`. Poniższe 16 definicji dla gry logicznej ma polski słownik. W grze wielojęzycznej dodaj te same klucze w pozostałych słownikach.
+
+```js
+import { createAchievements, createI18n, createUI } from 'game-kit';
+
+const pl = {};
+function badge(id, stat, goal, reward, icon, title, description, extra = {}) {
+  const key = 'puzzle.' + id;
+  pl[key] = title;
+  pl[key + '.desc'] = description;
+  return { id, stat, goal, reward, icon, title: key, description: key + '.desc', ...extra };
+}
+const definitions = [
+  badge('first', 'wins', 1, 10, '🌱', 'Pierwsze kroki', 'Rozwiąż pierwszą planszę.'),
+  badge('learn', 'tutorial', 1, 5, '📖', 'Po lekcji', 'Ukończ samouczek.'),
+  badge('daily', 'dailyWins', 1, 15, '📅', 'Na dziś', 'Rozwiąż zagadkę dnia.'),
+  badge('three', 'days', 3, 20, '🔥', 'Rozgrzewka', 'Graj trzy dni z rzędu.'),
+  badge('week', 'days', 7, 50, '📆', 'Pełny tydzień', 'Graj siedem dni z rzędu.'),
+  badge('month', 'days', 30, 200, '🌕', 'Wytrwałość', 'Graj 30 dni z rzędu.'),
+  badge('solver', 'wins', 10, 25, '🧩', 'Kolekcjoner', 'Liczba rozwiązanych plansz do zdobycia medalu wynosi {goal}.', {
+    tiers: [{ id: 'solverSilver', goal: 50, reward: 75 }, { id: 'solverGold', goal: 100, reward: 150 }]
+  }),
+  badge('moves', 'moves', 1000, 40, '👣', 'Tysiąc kroków', 'Wykonaj 1000 ruchów.'),
+  badge('chapter', 'chapters', 5, 50, '🗺️', 'Podróżnik', 'Ukończ pięć rozdziałów.'),
+  badge('stars', 'stars', 300, 100, '⭐', 'Gwiazdozbiór', 'Zbierz 300 gwiazdek.'),
+  badge('clean', 'noHints', 20, 80, '💡', 'Samodzielność', 'Rozwiąż 20 plansz bez podpowiedzi.'),
+  badge('fast', 'under30', 5, 60, '⚡', 'Sprint', 'Pięć razy wygraj w mniej niż 30 sekund.'),
+  badge('expert', 'hardWins', 50, 150, '👑', 'Mistrz', 'Rozwiąż 50 trudnych plansz.'),
+  badge('optimal', 'perfect', 10, 100, '🎯', 'W punkt', 'Wygraj 10 razy w minimalnej liczbie ruchów.'),
+  badge('night', 'midnightWin', 1, 30, '🦉', 'Nocny marek', 'Wygraj o północy.', { hidden: true }),
+  badge('last', 'lastMoveWin', 1, 30, '⌛', 'O włos', 'Wygraj ostatnim ruchem.', { hidden: true })
+];
+
+const i18n = createI18n({ dicts: { pl }, fallback: 'pl' });
+const achievements = createAchievements({ definitions, save, ads, telemetry });
+const ui = createUI({ save, i18n, ads, achievements, sound, fx });
+ui.initLayer(document.getElementById('layer'));
+
+function onPuzzleWon({ hints, moves, streakDays }) {
+  achievements.track('wins');
+  achievements.track('moves', moves);
+  if (!hints) achievements.track('noHints');
+  achievements.set('days', streakDays);
+}
+```
+
+- Gra wylicza serię dni i zgłasza pozostałe statystyki przy odpowiednich zdarzeniach. `track(stat, delta = 1)` dodaje, `set(stat, value)` zastępuje. Spadek licznika nie cofa medalu. Ikona może być też ścieżką, np. `icons/star.png`.
+- Pierwszy cel to `goal`, kolejne rosnące cele w `tiers` dziedziczą statystykę i domyślną nagrodę. Każdy próg ma własne stałe, unikalne `id`. Przy starcie moduł sprawdza nowe cele względem liczników w `achievements.v1`. Zachowuje odblokowania i odbiory również dla usuniętych definicji. Nie używaj starych ID do innych wyzwań. Włączona telemetria dostaje `achievement_unlock` z samym `id` progu.
+- `ui.showHome(...)` dodaje przycisk z liczbą oczekujących nagród. Własne menu może użyć `ui.showAchievements()`, `achievements.pendingCount` i `achievements.subscribe(fresh => hud.refresh())` (zwraca funkcję wyrejestrowania). Do efektów przekaż instancje `Sound` i `FX` używane przez grę.
+- `reward` to liczba monet za próg, domyślnie 0. `await achievements.claim(id)` zwraca wypłaconą kwotę lub 0. Wariant `claim(id, true)` podwaja wypłatę tylko po potwierdzeniu nagrody przez reklamę. Przy braku reklamy lub jej przerwaniu gracz dostaje podstawową kwotę. Zapis monet obsługuje moduł.
 
 ## Języki (`game-kit/i18n`, od 1.9.0)
 

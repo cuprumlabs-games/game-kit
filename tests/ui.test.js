@@ -1,3 +1,4 @@
+import { createAchievements } from '../src/achievements.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -392,4 +393,31 @@ test('showShop: without age restriction prices are shown as before', () => withD
   const btn = findAll(product, (el) => el.tagName === 'BUTTON')[0];
   assert.equal(btn.textContent, '2,99 zł');
   assert.equal(Object.hasOwn(btn.attrs, 'disabled'), false);
+}));
+
+test('achievements menu hides secrets, updates progress and clears badge on claim', () => withDom(({ layer, findAll, doc }) => {
+  const setup = makeSetup({ autoCheck: false });
+  const definitions = [
+    { id: 'first', title: 'Start', description: 'Opis', stat: 'wins', goal: 2, reward: 5 },
+    { id: 'secret', title: 'Sekret', description: 'Tajne', stat: 'wins', goal: 3, hidden: true }
+  ];
+  const achievements = createAchievements({ definitions, save: setup.save, storage: mem() });
+  const ui = createUI({ ...setup, achievements });
+  ui.initLayer(layer);
+  ui.showHome({ title: 'Gra', colors: ['red'] });
+  const button = label => findAll(layer, el => el.tagName === 'BUTTON' && el.textContent.includes(label))[0];
+  button('Osiągnięcia').click();
+  achievements.track('wins');
+  assert.match(layer.textContent, /1 \/ 2/);
+  assert.match(layer.textContent, /\?\?\?/);
+  assert.doesNotMatch(layer.textContent, /Sekret|Tajne/);
+  achievements.track('wins');
+  assert.match(doc.body.textContent, /Start/);
+  assert.match(button('Osiągnięcia').textContent, /1/);
+  assert.equal(button('×2'), undefined);
+  button('Odbierz').click();
+  assert.equal(setup.save.data.coins, 125);
+  assert.doesNotMatch(button('Osiągnięcia').textContent, /1/);
+  achievements.track('wins');
+  assert.match(layer.textContent, /Sekret/);
 }));
