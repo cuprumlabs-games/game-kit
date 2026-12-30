@@ -183,6 +183,8 @@ export function createUI({
   ads = null,
   store = null,
   sound,
+  achievements,
+  fx,
   themes = [],
   renderThemePreview,
   freeCoinsReward = 50,
@@ -371,7 +373,58 @@ export function createUI({
     return tile;
   }
 
+  let achievementBadge;
+  let refreshAchievements;
+  const achievementTitle = item => [item.medal, t(item.title, { goal: item.goal })].filter(Boolean).join(' ');
+  function refreshBadge() {
+    if (achievementBadge) achievementBadge.textContent = achievements.pendingCount ? fmt(achievements.pendingCount) : '';
+  }
+  achievements?.subscribe(fresh => {
+    refreshBadge();
+    refreshAchievements?.();
+    if (!fresh.length) return;
+    toast(`🏆 ${achievementTitle(fresh[0])}${fresh.length > 1 ? ' +' + (fresh.length - 1) : ''}`, 'top');
+    sound?.perfect?.();
+    fx?.confetti(globalThis.innerWidth, globalThis.innerHeight, ['#ffd23f', '#ff4fa3', '#60eaff'], 36);
+  });
+
+  function showAchievements() {
+    if (!achievements || refreshAchievements) return;
+    const body = h('div', { class: 'shop-body store-list' });
+    function row(item) {
+      if (item.hidden && !item.unlocked) return h('div', { class: 'product' }, '🔒 ???');
+      const { id, goal, icon = '🏆', value, reward, unlocked, pending } = item;
+      const button = double => h('button', {
+        class: 'btn mini' + (double ? '' : ' gold'),
+        disabled: achievements.busy,
+        onclick: () => achievements.claim(id, double)
+      }, t(double ? 'ach.double' : 'ach.claim'));
+      return h('div', { class: pending ? 'product featured' : 'product' },
+        /[/.]/.test(icon) ? h('img', { class: 'p-icon', src: icon, alt: '' }) : h('span', { class: 'p-icon' }, icon),
+        h('div', { class: 'p-info' },
+          h('b', {}, unlocked ? '✓ ' : '', achievementTitle(item)),
+          h('small', {}, t(item.description, { goal })),
+          unlocked ? null : h('progress', { max: goal, value, 'aria-label': achievementTitle(item) }),
+          h('small', {}, unlocked ? '' : `${fmt(value)} / ${fmt(goal)}  `,
+            reward && (!unlocked || pending) ? `🪙 ${fmt(reward)}` : ''),
+          pending ? h('div', { class: 'ach-actions' }, button(false), achievements.canDouble() && button(true)) : null));
+    }
+    refreshAchievements = () => body.replaceChildren(...achievements.list().map(row));
+    refreshAchievements();
+    const dismiss = () => { refreshAchievements = null; };
+    const close = overlay([
+      h('h2', {}, t('ach.title')), body,
+      h('button', { class: 'btn primary', onclick: finish }, t('common.close'))
+    ], { cls: 'shop achievements', dismiss });
+    function finish() { dismiss(); close(); }
+    return finish;
+  }
+
   function showHome({ title, colors, best, hasSaved, onPlay, onContinue, onShop, onSettings, showShop: hasShop = true, playLabel, subline, crossPromo: homePromo } = {}) {
+    if (achievements) {
+      achievementBadge = h('span', { class: 'ach-count' });
+      refreshBadge();
+    }
     const primaryLabel = playLabel ?? `▶ ${hasSaved ? t('home.continue') : t('home.play')}`;
     const subEl = subline !== undefined
       ? (subline != null && subline !== false && subline !== '' ? h('div', { class: 'home-best' }, subline) : null)
@@ -388,6 +441,8 @@ export function createUI({
       h('div', { class: 'row' },
         hasShop ? h('button', { class: 'btn soft', onclick: () => { close(); onShop(); } }, `🛍 ${t('shop.title')}`) : null,
         h('button', { class: 'btn soft', onclick: () => { close(); onSettings(); } }, `⚙ ${t('settings.title')}`)),
+      achievements ? h('button', { class: 'btn soft ach-menu', onclick: showAchievements },
+        '🏆 ', t('ach.title'), achievementBadge) : null,
       buildCrossPromoTile(promo)
     ], { cls: 'home' });
     scheduleAutoCheck();
@@ -685,7 +740,7 @@ export function createUI({
   }
 
   const api = {
-    h, overlay, toast, logo, createHud, showHome, showPause, showGameOver, showShop, showSettings, showBugReport, showGames, shop,
+    h, overlay, toast, logo, createHud, showHome, showAchievements, showPause, showGameOver, showShop, showSettings, showBugReport, showGames, shop,
     openStorePage,
     createCoachMark(opts = {}) {
       const normalized = opts?.nodeType ? { root: opts } : (opts || {});
