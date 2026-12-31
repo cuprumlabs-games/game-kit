@@ -63,6 +63,9 @@ export class FX {
   }
 
   update(dt) {
+    // rAF timestamps can be earlier than the performance.now() a game stored before
+    // requesting the frame: a negative dt would rewind ring/flash timers (negative arc radius).
+    if (!(dt > 0)) return;
     const k = dt / 16.67;
     for (const p of this.particles) {
       if (p.delay > 0) { p.delay -= k; continue; }
@@ -102,7 +105,7 @@ export class FX {
           ctx.fillStyle = g;
         }
         ctx.beginPath();
-        ctx.arc(f.x, f.y, s / 2, 0, Math.PI * 2);
+        ctx.arc(f.x, f.y, Math.max(0, s / 2), 0, Math.PI * 2);
         ctx.fill();
       } else {
         const r = s * 0.2;
@@ -119,7 +122,7 @@ export class FX {
       ctx.strokeStyle = r.color;
       ctx.lineWidth = 6 * (1 - p) + 1;
       ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius * p, 0, Math.PI * 2);
+      ctx.arc(r.x, r.y, Math.max(0, r.radius * p), 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -137,7 +140,7 @@ export class FX {
       if (p.kind === 'spark') {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(0, 0, p.s * 0.45, 0, Math.PI * 2);
+        ctx.arc(0, 0, Math.max(0, p.s * 0.45), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#fff';
         ctx.beginPath();

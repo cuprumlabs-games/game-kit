@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.2 (2026-12-31)
+- **`fx`: ujemne `dt` nie cofa już efektów.** Znacznik czasu z `requestAnimationFrame` bywa wcześniejszy niż `performance.now()` zapisane przed prośbą o klatkę, więc pierwsza klatka po bezczynności dostawała ujemne `dt`. Pierścień (`ring`) liczył wtedy ujemny promień i `ctx.arc` rzucał `IndexSizeError` (Tilelink 1.0.2, 31.12). `update()` pomija `dt <= 0` i `NaN`, a `arc` w błyskach, pierścieniach i iskrach dostaje promień `>= 0`.
+- **`telemetry`: jeden błąd = jeden hash.** Hash liczony jest z komunikatu po normalizacji (`normalizeErrorMsg`, nowy eksport): bez przedrostka `Uncaught`/`(in promise)` i nazwy typu błędu, liczby zamienione na `N`. Ten sam błąd z inną wartością w treści nie daje już nowego alertu.
+- **`telemetry`: bez podwójnego przechwytywania.** `window.onerror` jest podpinane tylko wtedy, gdy nie ma `addEventListener`. Wcześniej każdy błąd szedł dwa razy (z `Uncaught X:` i bez), z dwoma różnymi hashami. Komunikat bierzemy najpierw z `error.message`.
+- **`tools/n8n-telemetry.json`**: serwer zawsze liczy hash sam, z tą samą normalizacją, i ignoruje hash klienta. Dzięki temu poprawka działa od razu także dla wydanych wersji gier. Właściciel podmienia kod węzła „Validate” w n8n.
+
 ## 1.11.1 (2026-12-24)
 - **`install-edge-to-edge.mjs --style light|dark|auto` (zgłoszenie #34).** Dotąd instalator zawsze wpisywał `SystemBarStyle.dark(...)` i `SystemBars.style = "DARK"`, więc jasne gry (Pixgrid, Screwtopia) miały jasne ikony na jasnym tle. `light` → `SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)` dla paska stanu, `SystemBarStyle.light(Color.TRANSPARENT, 0x801b1b1b)` dla nawigacji i `SystemBars.style = "LIGHT"`. Domyślne `auto` wybiera styl z jasności koloru tła (`--bg` albo `android.backgroundColor`, luma > 0.5 → `light`): Pixgrid `#f6f2ea` → `light`, Snapblok `#0d0a24` → `dark`.
 - Ponowne uruchomienie z innym stylem podmienia wywołanie `EdgeToEdge.enable(this, SystemBarStyle…, SystemBarStyle…);` w miejscu i przełącza `SystemBars.style`, bez dublowania. Wywołania w innej postaci i podwójne wywołania zostają, z ostrzeżeniem. Zły kolor tła przerywa instalację, zanim cokolwiek zostanie zapisane.
