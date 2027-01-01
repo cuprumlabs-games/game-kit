@@ -89,3 +89,15 @@ test('fx.burst caps shard size by default and respects custom maxSize', () => {
     assert.ok(p.s <= 8);
   }
 });
+
+test('fx.update ignores a negative dt, so rings never draw with a negative radius', () => {
+  const fx = new FX();
+  fx.ring(10, 10, 40, '#fff');
+  fx.flash(10, 10, 30, '#fff', { shape: 'circle' });
+  fx.update(-12);
+  fx.update(Number.NaN);
+  assert.equal(fx.rings[0].t, 0);
+  const { ctx, ops } = makeCanvasCtx();
+  fx.drawFlashes(ctx);
+  for (const op of ops.filter((o) => o[0] === 'arc')) assert.ok(op[3] >= 0, `radius ${op[3]}`);
+});

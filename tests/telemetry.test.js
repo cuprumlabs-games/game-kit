@@ -209,13 +209,14 @@ test('captures window.onerror and unhandledrejection, caps stack to 2 KB, dedupl
   const err = new Error('Boom');
   err.stack = bigStack;
 
-  // Same error fired via onerror twice and via ErrorEvent -> sent once
-  win1.onerror('Boom', 'main.js', 42, 7, err);
-  win1.onerror('Boom', 'main.js', 42, 7, err);
+  // Same error fired twice (with and without the "Uncaught" prefix) -> sent once
+  win1.emit('error', { message: 'Uncaught Error: Boom', filename: 'main.js', lineno: 42, error: err });
   win1.emit('error', { message: 'Boom', filename: 'main.js', lineno: 42, error: err });
+  // addEventListener is available, so window.onerror is left alone (no double capture)
+  assert.ok(!win1.onerror);
 
   // Different line -> sent
-  win1.onerror('Boom', 'main.js', 43, 7, err);
+  win1.emit('error', { message: 'Boom', filename: 'main.js', lineno: 43, error: err });
 
   // Unhandled rejection -> captured and deduplicated
   const rejErr = new Error('Async fail');
@@ -245,7 +246,7 @@ test('captures window.onerror and unhandledrejection, caps stack to 2 KB, dedupl
     game: 'g', version: '1', endpoint: 'https://x.test/t',
     storage, fetch, win: win2, doc: makeTarget(), flushIntervalMs: 0
   });
-  win2.onerror('Boom', 'main.js', 42, 7, err);
+  win2.emit('error', { message: 'Boom', filename: 'main.js', lineno: 42, error: err });
   await t2.flush();
   t2.destroy();
   assert.equal(sent[1].events.length, 1);
@@ -383,4 +384,25 @@ test('periodic timer flushes automatically and destroy cleans up listeners', asy
   assert.equal(win.listenerCount('error'), 0);
   assert.equal(win.listenerCount('unhandledrejection'), 0);
   assert.equal(doc.listenerCount('visibilitychange'), 0);
+});
+
+test('one bug with changing numbers in the message gives one hash', async () => {
+  const { normalizeErrorMsg } = await import('../src/telemetry.js');
+  const a = "Uncaught IndexSizeError: Failed to execute 'arc' on 'CanvasRenderingContext2D': The radius provided (-1.82115) is negative.";
+  const b = "Failed to execute 'arc' on 'CanvasRenderingContext2D': The radius provided (-6.21789) is negative.";
+  assert.equal(normalizeErrorMsg(a), normalizeErrorMsg(b));
+  assert.notEqual(normalizeErrorMsg('x is undefined'), normalizeErrorMsg('y is undefined'));
+
+  const sent = [];
+  const win = makeTarget();
+  const t = createTelemetry({
+    game: 'g', version: '1', endpoint: 'https://x.test/t', storage: makeStorage(),
+    fetch: async (_u, i) => { sent.push(JSON.parse(i.body)); return { ok: true }; },
+    win, doc: makeTarget(), flushIntervalMs: 0
+  });
+  win.emit('error', { message: a, filename: 'https://localhost/', lineno: 24 });
+  win.emit('error', { message: b, filename: 'https://localhost/', lineno: 24 });
+  await t.flush();
+  t.destroy();
+  assert.equal(sent[0].events.length, 1);
 });

@@ -83,8 +83,22 @@ function truncateUtf8(str, maxBytes) {
   return s.slice(0, lo);
 }
 
+/**
+ * Error identity for dedupe: the same bug must give one hash even when the message
+ * carries runtime values ("radius provided (-1.82) is negative") or the browser prefix
+ * ("Uncaught IndexSizeError: ..." from the error event vs plain message from onerror).
+ */
+export function normalizeErrorMsg(msg) {
+  return String(msg || '')
+    .replace(/^(Uncaught\s+)?(\(in promise\)\s+)?/i, '')
+    .replace(/^[A-Za-z]*Error:\s*/, '')
+    .replace(/0x[0-9a-f]+/gi, 'N')
+    .replace(/-?\d+(\.\d+)?(e[+-]?\d+)?/gi, 'N')
+    .trim();
+}
+
 function hashError(msg, src, line) {
-  const input = `${msg}|${src}|${line}`;
+  const input = `${normalizeErrorMsg(msg)}|${src}|${line}`;
   let h = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
     h ^= input.charCodeAt(i);
@@ -291,7 +305,7 @@ export function createTelemetry({
 
   const onErrorEvent = (ev) => {
     recordError({
-      msg: ev?.message || ev?.error?.message,
+      msg: ev?.error?.message || ev?.message,
       stack: ev?.error?.stack || '',
       src: ev?.filename || '',
       line: ev?.lineno || 0
@@ -321,7 +335,9 @@ export function createTelemetry({
       win.addEventListener('error', onErrorEvent);
       win.addEventListener('unhandledrejection', onRejectionEvent);
     }
-    if ('onerror' in win || typeof win.addEventListener !== 'function') {
+    // onerror only as a fallback: with addEventListener the same error would be
+    // reported twice (event.message has the "Uncaught X:" prefix, err.message not).
+    if (typeof win.addEventListener !== 'function') {
       prevOnError = win.onerror;
       wrappedOnError = (msg, src, line, col, err) => {
         recordError({ msg: err?.message || msg, stack: err?.stack || '', src, line });
